@@ -4,6 +4,8 @@ import '../../core/parsers/gs1_datamatrix_parser.dart';
 import '../../core/database/database_service.dart';
 import '../../core/services/barcode_hardware_listener.dart';
 import '../../models/medicine.dart';
+import '../../models/medicine_batch.dart';
+import '../../models/stock_alert_level.dart';
 import 'stock_entry_view.dart';
 import 'widgets/alert_badge.dart';
 import 'widgets/big_touch_button.dart';
@@ -26,14 +28,50 @@ class _StockExitViewState extends State<StockExitView> {
 
   List<Medicine> _availableMedicines = [];
   Medicine? _selectedMedicine;
+  MedicineBatch? _selectedBatch;
+  bool _useAutoFefo = false;
   bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
-    _selectedMedicine = widget.initialMedicine;
+    if (widget.initialMedicine != null) {
+      _selectedMedicine = widget.initialMedicine;
+      _selectedBatch = _pickDefaultBatch(widget.initialMedicine!.fefoOrderedBatches);
+    }
     BarcodeHardwareListener.instance.addListener(_onBarcodeScanned);
     _loadMedicines();
+  }
+
+  MedicineBatch? _pickDefaultBatch(List<MedicineBatch> batches) {
+    if (batches.isEmpty) return null;
+    for (final b in batches) {
+      if (b.alertLevel != StockAlertLevel.expired) {
+        return b;
+      }
+    }
+    return batches.first;
+  }
+
+  void _selectMedicine(Medicine med) {
+    final batches = med.fefoOrderedBatches;
+    setState(() {
+      _selectedMedicine = med;
+      _useAutoFefo = false;
+      _selectedBatch = _pickDefaultBatch(batches);
+      _quantityController.text = '1';
+    });
+  }
+
+  void _selectBatch(MedicineBatch batch) {
+    setState(() {
+      _useAutoFefo = false;
+      _selectedBatch = batch;
+      final curQty = int.tryParse(_quantityController.text.trim()) ?? 1;
+      if (curQty > batch.quantity) {
+        _quantityController.text = batch.quantity.clamp(1, batch.quantity).toString();
+      }
+    });
   }
 
   @override
@@ -76,10 +114,7 @@ class _StockExitViewState extends State<StockExitView> {
 
     final found = await DatabaseService.instance.getMedicineByGtin(gtin);
     if (found != null && found.totalStock > 0 && mounted) {
-      setState(() {
-        _selectedMedicine = found;
-        _quantityController.text = '1';
-      });
+      _selectMedicine(found);
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -109,10 +144,17 @@ class _StockExitViewState extends State<StockExitView> {
     }
   }
 
+  int get _maxSelectableQuantity {
+    if (_selectedMedicine == null) return 1;
+    if (!_useAutoFefo && _selectedBatch != null) {
+      return _selectedBatch!.quantity.clamp(1, _selectedMedicine!.totalStock);
+    }
+    return _selectedMedicine!.totalStock.clamp(1, 999999);
+  }
+
   void _adjustQuantity(int delta) {
     int current = int.tryParse(_quantityController.text) ?? 1;
-    final maxAvailable = _selectedMedicine?.totalStock ?? 1;
-    current = (current + delta).clamp(1, maxAvailable);
+    current = (current + delta).clamp(1, _maxSelectableQuantity);
     _quantityController.text = current.toString();
   }
 
@@ -138,6 +180,20 @@ class _StockExitViewState extends State<StockExitView> {
       return;
     }
 
+    final useManualBatch = !_useAutoFefo && _selectedBatch != null;
+    if (useManualBatch && qty > _selectedBatch!.quantity) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Stock insuffisant sur ce lot (${_selectedBatch!.quantity} disponible(s)). '
+            'Réduisez la quantité ou activez le mode Auto FEFO.',
+          ),
+          backgroundColor: AppColors.alertExpired,
+        ),
+      );
+      return;
+    }
+
     if (qty > _selectedMedicine!.totalStock) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -152,15 +208,25 @@ class _StockExitViewState extends State<StockExitView> {
 
     try {
       final patient = _patientController.text.trim();
-      final deductions = await DatabaseService.instance.recordStockExitFefo(
-        medicine: _selectedMedicine!,
-        quantityToDeduct: qty,
-        patientIdentifier: patient.isEmpty ? null : patient,
-        note: patient.isEmpty ? 'Remise consultation' : 'Remise patient ($patient)',
-      );
+      final noteText = patient.isEmpty ? 'Remise consultation' : 'Remise patient ($patient)';
+
+      final deductions = useManualBatch
+          ? await DatabaseService.instance.recordStockExitFromBatch(
+              medicine: _selectedMedicine!,
+              batch: _selectedBatch!,
+              quantityToDeduct: qty,
+              patientIdentifier: patient.isEmpty ? null : patient,
+              note: noteText,
+            )
+          : await DatabaseService.instance.recordStockExitFefo(
+              medicine: _selectedMedicine!,
+              quantityToDeduct: qty,
+              patientIdentifier: patient.isEmpty ? null : patient,
+              note: noteText,
+            );
 
       final summary = deductions.entries
-          .map((e) => '${e.value}x boîte(s) du lot ${e.key.batchNumber}')
+          .map((e) => '${e.value}x boîte(s) du lot ${e.key.batchNumber} (Exp: ${e.key.expiryDateFormatted})')
           .join(', ');
 
       if (mounted) {
@@ -433,6 +499,23 @@ class _StockExitViewState extends State<StockExitView> {
                                                 ),
                                               ),
                                             ),
+                                          if (med.fefoOrderedBatches.length > 1)
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: Colors.amber.shade50,
+                                                borderRadius: BorderRadius.circular(5),
+                                                border: Border.all(color: Colors.amber.shade300, width: 0.8),
+                                              ),
+                                              child: Text(
+                                                '${med.fefoOrderedBatches.length} péremptions',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.amber.shade900,
+                                                ),
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -451,12 +534,7 @@ class _StockExitViewState extends State<StockExitView> {
                                         ),
                                       ),
                                     ),
-                                    onTap: () {
-                                      setState(() {
-                                        _selectedMedicine = med;
-                                        _quantityController.text = '1';
-                                      });
-                                    },
+                                    onTap: () => _selectMedicine(med),
                                   );
                                 },
                               ),
@@ -464,7 +542,7 @@ class _StockExitViewState extends State<StockExitView> {
                         ),
                       ),
                     )
-                  // Si un médicament est sélectionné : Affichage épuré + FEFO + Confirmation
+                  // Si un médicament est sélectionné : Choix du lot / péremption + Confirmation
                   else ...[
                     Card(
                       shape: RoundedRectangleBorder(
@@ -480,11 +558,11 @@ class _StockExitViewState extends State<StockExitView> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Row(
+                                const Row(
                                   children: [
-                                    const Icon(Icons.check_circle_rounded, color: AppColors.primaryDark, size: 20),
-                                    const SizedBox(width: 8),
-                                    const Text(
+                                    Icon(Icons.check_circle_rounded, color: AppColors.primaryDark, size: 20),
+                                    SizedBox(width: 8),
+                                    Text(
                                       'Médicament sélectionné',
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
@@ -496,7 +574,11 @@ class _StockExitViewState extends State<StockExitView> {
                                 ),
                                 TextButton.icon(
                                   onPressed: () {
-                                    setState(() => _selectedMedicine = null);
+                                    setState(() {
+                                      _selectedMedicine = null;
+                                      _selectedBatch = null;
+                                      _useAutoFefo = false;
+                                    });
                                   },
                                   icon: const Icon(Icons.swap_horiz_rounded, size: 18),
                                   label: const Text('Changer'),
@@ -585,80 +667,7 @@ class _StockExitViewState extends State<StockExitView> {
                             ),
                             const Divider(height: 20),
 
-                            // Méthode FEFO explicitée
-                            const Row(
-                              children: [
-                                Icon(Icons.auto_awesome_rounded, color: AppColors.primaryAccent, size: 18),
-                                SizedBox(width: 8),
-                                Text(
-                                  'Priorité FEFO (Lot le plus proche en 1er) :',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.primaryDark,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-
-                            // Liste des lots disponibles par ordre d'expiration
-                            ..._selectedMedicine!.fefoOrderedBatches.map((batch) {
-                              final isFirst = batch == _selectedMedicine!.nextExpiringBatch;
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 6),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                                decoration: BoxDecoration(
-                                  color: isFirst ? AppColors.primaryLight.withValues(alpha: 0.5) : Colors.white,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: isFirst ? AppColors.primaryBlue : AppColors.slateLight,
-                                    width: isFirst ? 1.4 : 0.8,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        if (isFirst)
-                                          const Padding(
-                                            padding: EdgeInsets.only(right: 6),
-                                            child: Icon(Icons.arrow_right_alt_rounded, color: AppColors.primaryBlue),
-                                          ),
-                                        Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'Lot : ${batch.batchNumber}',
-                                              style: TextStyle(
-                                                fontWeight: isFirst ? FontWeight.bold : FontWeight.w500,
-                                                fontSize: 13,
-                                                color: AppColors.slateDark,
-                                              ),
-                                            ),
-                                            Text(
-                                              'Périme le : ${batch.expiryDateFormatted}',
-                                              style: const TextStyle(fontSize: 11.5, color: AppColors.slateMedium),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    Row(
-                                      children: [
-                                        Text(
-                                          '${batch.quantity} dispo',
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        AlertBadge(level: batch.alertLevel, compact: true),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }),
+                            _buildBatchSelectionSection(),
                           ],
                         ),
                       ),
@@ -718,13 +727,26 @@ class _StockExitViewState extends State<StockExitView> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Nombre de boîtes remises',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.slateDark,
-                              ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Nombre de boîtes remises',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.slateDark,
+                                  ),
+                                ),
+                                Text(
+                                  'Max : $_maxSelectableQuantity',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.primaryBlue,
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 12),
                             Row(
@@ -775,7 +797,9 @@ class _StockExitViewState extends State<StockExitView> {
                     // Gros bouton tactile de remise immédiate
                     BigTouchButton(
                       label: 'Confirmer la Remise au Patient',
-                      subtitle: 'Décrémente le lot le plus proche selon la règle FEFO',
+                      subtitle: (!_useAutoFefo && _selectedBatch != null)
+                          ? 'Décrémente le lot ${_selectedBatch!.batchNumber} (Exp : ${_selectedBatch!.expiryDateFormatted})'
+                          : 'Décrémente automatiquement selon la règle FEFO',
                       icon: Icons.output_rounded,
                       color: AppColors.primaryDark,
                       onPressed: _confirmExit,
@@ -784,6 +808,201 @@ class _StockExitViewState extends State<StockExitView> {
                 ],
               ),
             ),
+    );
+  }
+
+  /// Section de sélection du lot / date de péremption avec recommandation FEFO et option multi-lots
+  Widget _buildBatchSelectionSection() {
+    final batches = _selectedMedicine!.fefoOrderedBatches;
+    final hasMultiple = batches.length > 1;
+    final recommendedBatch = _pickDefaultBatch(batches);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.event_available_rounded, color: AppColors.primaryAccent, size: 18),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                hasMultiple
+                    ? 'Choisir la date de péremption (${batches.length} lots) :'
+                    : 'Lot & Date de péremption :',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primaryDark,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            if (hasMultiple)
+              InkWell(
+                onTap: () {
+                  setState(() {
+                    _useAutoFefo = !_useAutoFefo;
+                    if (!_useAutoFefo && _selectedBatch == null) {
+                      _selectedBatch = recommendedBatch;
+                    }
+                    final curQty = int.tryParse(_quantityController.text.trim()) ?? 1;
+                    if (curQty > _maxSelectableQuantity) {
+                      _quantityController.text = _maxSelectableQuantity.toString();
+                    }
+                  });
+                },
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _useAutoFefo ? AppColors.primaryBlue : Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: _useAutoFefo ? AppColors.primaryBlue : Colors.grey.shade300,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 13,
+                        color: _useAutoFefo ? Colors.white : AppColors.slateMedium,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Auto FEFO',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: _useAutoFefo ? Colors.white : AppColors.slateDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ...batches.map((batch) {
+          final isRecommended = batch.id == recommendedBatch?.id;
+          final isSelected = !_useAutoFefo && _selectedBatch?.id == batch.id;
+
+          return InkWell(
+            onTap: () => _selectBatch(batch),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? AppColors.primaryLight.withValues(alpha: 0.55)
+                    : (_useAutoFefo ? AppColors.primaryLight.withValues(alpha: 0.2) : Colors.white),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isSelected ? AppColors.primaryBlue : AppColors.slateLight,
+                  width: isSelected ? 1.8 : 0.9,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    isSelected
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_off_rounded,
+                    size: 20,
+                    color: isSelected ? AppColors.primaryBlue : AppColors.slateMedium,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'Exp : ${batch.expiryDateFormatted}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13.5,
+                                  color: batch.alertLevel == StockAlertLevel.expired
+                                      ? AppColors.alertExpired
+                                      : AppColors.slateDark,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (isRecommended && hasMultiple) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: Colors.blue.shade50,
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: Colors.blue.shade200, width: 0.7),
+                                ),
+                                child: Text(
+                                  'FEFO',
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.blue.shade800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Lot : ${batch.batchNumber}',
+                          style: const TextStyle(fontSize: 11.5, color: AppColors.slateMedium),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        '${batch.quantity} dispo',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 3),
+                      AlertBadge(level: batch.alertLevel, compact: true),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+        if (!_useAutoFefo && _selectedBatch?.alertLevel == StockAlertLevel.expired)
+          Container(
+            margin: const EdgeInsets.only(top: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.red.shade50,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.red.shade200),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 17, color: Colors.red.shade700),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Ce lot est périmé : utilisez-le pour le retirer du stock, ou sélectionnez une autre date.',
+                    style: TextStyle(fontSize: 11.5, color: Colors.red.shade900, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

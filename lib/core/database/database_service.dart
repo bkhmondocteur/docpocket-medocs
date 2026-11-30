@@ -556,6 +556,53 @@ class DatabaseService {
     return deductions;
   }
 
+  /// Sortie de stock ciblée sur un lot / une date de péremption spécifique choisi par l'utilisateur
+  Future<Map<MedicineBatch, int>> recordStockExitFromBatch({
+    required Medicine medicine,
+    required MedicineBatch batch,
+    required int quantityToDeduct,
+    String? patientIdentifier,
+    String? note,
+  }) async {
+    await init();
+    if (quantityToDeduct <= 0) return {};
+
+    final currentMed = _medicines[medicine.cipGtin] ?? medicine;
+    final targetBatch = currentMed.batches.firstWhere(
+      (b) => b.id == batch.id,
+      orElse: () => batch,
+    );
+
+    if (targetBatch.quantity < quantityToDeduct) {
+      throw Exception(
+        'Stock insuffisant sur le lot ${targetBatch.batchNumber} '
+        '(${targetBatch.quantity} disponible(s), $quantityToDeduct demandée(s))',
+      );
+    }
+
+    final now = DateTime.now();
+    targetBatch.quantity -= quantityToDeduct;
+
+    await saveBatch(targetBatch);
+
+    final movement = StockMovement(
+      id: 'mov_${now.millisecondsSinceEpoch}_${targetBatch.id}',
+      medicineId: currentMed.id,
+      batchId: targetBatch.id,
+      type: MovementType.exit,
+      quantity: quantityToDeduct,
+      movementDate: now,
+      patientIdentifier: patientIdentifier,
+      medicineNameSnapshot: currentMed.commercialName,
+      batchNumberSnapshot: targetBatch.batchNumber,
+      note: note ?? 'Remise patient',
+    );
+    await recordMovement(movement);
+    await AutoBackupService.instance.triggerAutoBackup();
+
+    return {targetBatch: quantityToDeduct};
+  }
+
   // --------------------------------------------------------------------------
   // TRAÇABILITÉ
   // --------------------------------------------------------------------------
