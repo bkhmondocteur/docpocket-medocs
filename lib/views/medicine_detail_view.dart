@@ -4,10 +4,12 @@ import '../../models/medicine.dart';
 import '../../models/stock_alert_level.dart';
 import '../../models/stock_movement.dart';
 import '../../core/database/database_service.dart';
+import '../../core/parsers/gs1_datamatrix_parser.dart';
 import '../../core/services/medicines_catalog_service.dart';
 import 'widgets/alert_badge.dart';
 import 'widgets/add_batch_dialog.dart';
 import 'widgets/add_boxes_dialog.dart';
+import 'widgets/camera_scanner_modal.dart';
 import 'widgets/create_custom_medicine_dialog.dart';
 
 /// Fiche détaillée du médicament avec historique des lots et des mouvements
@@ -32,10 +34,11 @@ class _MedicineDetailViewState extends State<MedicineDetailView> {
     _loadHistory();
   }
 
-  Future<void> _loadHistory() async {
+  Future<void> _loadHistory({String? gtin}) async {
     setState(() => _isLoading = true);
+    final targetGtin = gtin ?? _medicine.cipGtin;
     final moves = await DatabaseService.instance.getMovements(medicineId: _medicine.id);
-    final updatedMed = await DatabaseService.instance.getMedicineByGtin(_medicine.cipGtin);
+    final updatedMed = await DatabaseService.instance.getMedicineByGtin(targetGtin);
     if (mounted) {
       setState(() {
         _movements = moves;
@@ -100,175 +103,243 @@ class _MedicineDetailViewState extends State<MedicineDetailView> {
 
   Future<void> _editMedicine() async {
     final nameCtrl = TextEditingController(text: _medicine.commercialName);
+    final gtinCtrl = TextEditingController(text: _medicine.cipGtin);
     final dciCtrl = TextEditingController(text: _medicine.dci);
     final formCtrl = TextEditingController(text: _medicine.form);
     final dosageCtrl = TextEditingController(text: _medicine.dosage);
     final labCtrl = TextEditingController(text: _medicine.laboratory);
     final formKey = GlobalKey<FormState>();
+    String? gtinError;
 
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Row(
-          children: [
-            Icon(Icons.edit_note_rounded, color: AppColors.primaryBlue, size: 28),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Modifier le Médicament',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Row(
+            children: [
+              Icon(Icons.edit_note_rounded, color: AppColors.primaryBlue, size: 28),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Modifier le Médicament',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                ),
               ),
+            ],
+          ),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: nameCtrl,
+                      textCapitalization: TextCapitalization.characters,
+                      inputFormatters: [
+                        UpperCaseTextFormatter(),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: 'Nom commercial (en MAJUSCULES) *',
+                        prefixIcon: const Icon(Icons.medication_rounded, color: AppColors.primaryBlue),
+                        filled: true,
+                        fillColor: Colors.grey.shade50,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Le nom commercial est requis' : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: gtinCtrl,
+                      textCapitalization: TextCapitalization.characters,
+                      onChanged: (_) {
+                        if (gtinError != null) {
+                          setDialogState(() => gtinError = null);
+                        }
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Code GTIN / CIP *',
+                        hintText: 'Ex: 3400930001234',
+                        errorText: gtinError,
+                        prefixIcon: const Icon(Icons.qr_code_rounded, color: AppColors.primaryBlue),
+                        suffixIcon: IconButton(
+                          icon: const Icon(Icons.qr_code_scanner_rounded, color: AppColors.primaryBlue),
+                          tooltip: 'Scanner un code-barres / QR',
+                          onPressed: () async {
+                            final scanned = await CameraScannerModal.show(ctx);
+                            if (scanned != null && scanned.trim().isNotEmpty) {
+                              final parsed = Gs1DataMatrixParser.parse(scanned);
+                              final code = (parsed.gtin ?? scanned).trim();
+                              setDialogState(() {
+                                gtinCtrl.text = code;
+                                gtinError = null;
+                              });
+                            }
+                          },
+                        ),
+                        filled: true,
+                        fillColor: Colors.grey.shade50,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Le code GTIN / CIP est requis' : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: dciCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: InputDecoration(
+                        labelText: 'DCI (Principe actif)',
+                        prefixIcon: const Icon(Icons.science_outlined, color: AppColors.primaryBlue),
+                        filled: true,
+                        fillColor: Colors.grey.shade50,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: formCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: InputDecoration(
+                        labelText: 'Forme galénique (ex: Comprimé, Sirop)',
+                        prefixIcon: const Icon(Icons.category_outlined, color: AppColors.primaryBlue),
+                        filled: true,
+                        fillColor: Colors.grey.shade50,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: dosageCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: InputDecoration(
+                        labelText: 'Conditionnement / Dosage (ex: Boîte de 30)',
+                        prefixIcon: const Icon(Icons.inventory_2_outlined, color: AppColors.primaryBlue),
+                        filled: true,
+                        fillColor: Colors.grey.shade50,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: labCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: InputDecoration(
+                        labelText: 'Laboratoire fabricant',
+                        prefixIcon: const Icon(Icons.business_outlined, color: AppColors.primaryBlue),
+                        filled: true,
+                        fillColor: Colors.grey.shade50,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryBlue,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: const Icon(Icons.check_rounded, size: 18),
+              label: const Text('Enregistrer'),
+              onPressed: () async {
+                if (!(formKey.currentState?.validate() ?? false)) return;
+                final candidateGtin = gtinCtrl.text.trim();
+                if (candidateGtin != _medicine.cipGtin) {
+                  final existingCollision = await DatabaseService.instance.getMedicineByGtin(candidateGtin);
+                  if (existingCollision != null) {
+                    setDialogState(() {
+                      gtinError = 'Déjà utilisé pour ${existingCollision.commercialName}';
+                    });
+                    return;
+                  }
+                }
+                if (ctx.mounted) Navigator.of(ctx).pop(true);
+              },
             ),
           ],
         ),
-        content: SizedBox(
-          width: 480,
-          child: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: nameCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    inputFormatters: [
-                      UpperCaseTextFormatter(),
-                    ],
-                    decoration: InputDecoration(
-                      labelText: 'Nom commercial (en MAJUSCULES) *',
-                      prefixIcon: const Icon(Icons.medication_rounded, color: AppColors.primaryBlue),
-                      filled: true,
-                      fillColor: Colors.grey.shade50,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Le nom commercial est requis' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: dciCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: InputDecoration(
-                      labelText: 'DCI (Principe actif)',
-                      prefixIcon: const Icon(Icons.science_outlined, color: AppColors.primaryBlue),
-                      filled: true,
-                      fillColor: Colors.grey.shade50,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: formCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: InputDecoration(
-                      labelText: 'Forme galénique (ex: Comprimé, Sirop)',
-                      prefixIcon: const Icon(Icons.category_outlined, color: AppColors.primaryBlue),
-                      filled: true,
-                      fillColor: Colors.grey.shade50,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: dosageCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: InputDecoration(
-                      labelText: 'Conditionnement / Dosage (ex: Boîte de 30)',
-                      prefixIcon: const Icon(Icons.inventory_2_outlined, color: AppColors.primaryBlue),
-                      filled: true,
-                      fillColor: Colors.grey.shade50,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: labCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: InputDecoration(
-                      labelText: 'Laboratoire fabricant',
-                      prefixIcon: const Icon(Icons.business_outlined, color: AppColors.primaryBlue),
-                      filled: true,
-                      fillColor: Colors.grey.shade50,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryBlue,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            icon: const Icon(Icons.check_rounded, size: 18),
-            label: const Text('Enregistrer'),
-            onPressed: () {
-              if (formKey.currentState?.validate() ?? false) {
-                Navigator.of(ctx).pop(true);
-              }
-            },
-          ),
-        ],
       ),
     );
 
     if (saved == true) {
       final newName = nameCtrl.text.trim().toUpperCase();
+      final newGtin = gtinCtrl.text.trim();
       final newDci = dciCtrl.text.trim();
       final newForm = formCtrl.text.trim();
       final newDosage = dosageCtrl.text.trim();
       final newLab = labCtrl.text.trim();
 
-      await DatabaseService.instance.updateMedicineInfo(
-        cipGtin: _medicine.cipGtin,
-        commercialName: newName,
-        dci: newDci,
-        form: newForm,
-        dosage: newDosage,
-        laboratory: newLab,
-      );
-
-      // Si présent dans le catalogue personnalisé, synchroniser également
-      final customMeds = await MedicinesCatalogService.instance.getCustomMedicines();
-      final matchInCatalog = customMeds.cast<CatalogMedicine?>().firstWhere(
-        (m) =>
-            m != null &&
-            (m.cleanCommercialName.toLowerCase() == _medicine.commercialName.toLowerCase() ||
-             m.cleanCommercialName.toLowerCase() == newName.toLowerCase()),
-        orElse: () => null,
-      );
-      if (matchInCatalog != null) {
-        await MedicinesCatalogService.instance.updateCustomMedicine(
-          originalMedicine: matchInCatalog,
+      try {
+        await DatabaseService.instance.updateMedicineInfo(
+          cipGtin: _medicine.cipGtin,
+          newCipGtin: newGtin,
           commercialName: newName,
           dci: newDci,
           form: newForm,
-          packagingOrVolume: newDosage,
+          dosage: newDosage,
           laboratory: newLab,
-          therapeuticClass: _medicine.therapeuticClass,
         );
-      }
 
-      await _loadHistory();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Informations du médicament mises à jour avec succès.'),
-            backgroundColor: AppColors.alertValid,
-          ),
+        // Si présent dans le catalogue personnalisé, synchroniser également
+        final customMeds = await MedicinesCatalogService.instance.getCustomMedicines();
+        final matchInCatalog = customMeds.cast<CatalogMedicine?>().firstWhere(
+          (m) =>
+              m != null &&
+              (m.cleanCommercialName.toLowerCase() == _medicine.commercialName.toLowerCase() ||
+               m.cleanCommercialName.toLowerCase() == newName.toLowerCase()),
+          orElse: () => null,
         );
+        if (matchInCatalog != null) {
+          await MedicinesCatalogService.instance.updateCustomMedicine(
+            originalMedicine: matchInCatalog,
+            commercialName: newName,
+            dci: newDci,
+            form: newForm,
+            packagingOrVolume: newDosage,
+            laboratory: newLab,
+            therapeuticClass: _medicine.therapeuticClass,
+          );
+        }
+
+        await _loadHistory(gtin: newGtin);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Informations du médicament mises à jour avec succès.'),
+              backgroundColor: AppColors.alertValid,
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(e.toString().replaceAll('Exception: ', '')),
+              backgroundColor: AppColors.alertExpired,
+            ),
+          );
+        }
       }
     }
+
+    nameCtrl.dispose();
+    gtinCtrl.dispose();
+    dciCtrl.dispose();
+    formCtrl.dispose();
+    dosageCtrl.dispose();
+    labCtrl.dispose();
   }
 
   @override

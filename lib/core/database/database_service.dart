@@ -342,9 +342,10 @@ class DatabaseService {
     await _persist();
   }
 
-  /// Met à jour les informations d'un médicament (ex: nom commercial en majuscules, forme, dosage, laboratoire)
+  /// Met à jour les informations d'un médicament (ex: nom commercial en majuscules, forme, dosage, laboratoire, GTIN/CIP)
   Future<void> updateMedicineInfo({
     required String cipGtin,
+    String? newCipGtin,
     required String commercialName,
     required String dci,
     required String form,
@@ -355,17 +356,35 @@ class DatabaseService {
     final existing = _medicines[cipGtin];
     if (existing == null) return;
 
+    final cleanNewGtin = (newCipGtin != null && newCipGtin.trim().isNotEmpty)
+        ? newCipGtin.trim()
+        : cipGtin;
+
+    if (cleanNewGtin != cipGtin && _medicines.containsKey(cleanNewGtin)) {
+      throw Exception(
+        'Le code GTIN / CIP "$cleanNewGtin" est déjà attribué à "${_medicines[cleanNewGtin]!.commercialName}".',
+      );
+    }
+
+    final now = DateTime.now();
     final updated = existing.copyWith(
+      cipGtin: cleanNewGtin,
       commercialName: commercialName.trim().toUpperCase(),
       dci: dci.trim(),
       form: form.trim(),
       dosage: dosage.trim(),
       laboratory: laboratory.trim(),
-      updatedAt: DateTime.now(),
+      updatedAt: now.add(const Duration(milliseconds: 1)),
     );
 
-    _medicines[cipGtin] = updated;
-    _deletedMedicines.remove(cipGtin);
+    if (cleanNewGtin != cipGtin) {
+      _medicines.remove(cipGtin);
+      // Tombstone uniquement sur l'ancien GTIN afin d'éviter la réapparition d'un doublon lors de la synchro
+      _deletedMedicines[cipGtin] = now;
+    }
+
+    _medicines[cleanNewGtin] = updated;
+    _deletedMedicines.remove(cleanNewGtin);
     _deletedMedicines.remove(updated.commercialName.toLowerCase().trim());
     await _persist();
     await AutoBackupService.instance.triggerAutoBackup();
