@@ -287,44 +287,55 @@ class _MedicineCatalogPickerDialogState extends State<MedicineCatalogPickerDialo
                               onTap: () => Navigator.of(context).pop(med),
                               borderRadius: BorderRadius.circular(10),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                                child: Row(
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(7),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.primaryLight,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Icon(
-                                        pkg.toLowerCase().contains('flacon')
-                                            ? Icons.medication_liquid_rounded
-                                            : Icons.medication_rounded,
-                                        color: AppColors.primaryBlue,
-                                        size: 22,
-                                      ),
+                                    // Ligne 1 : Icône + Nom commercial sur toute la largeur disponible (aucune coupure de mot)
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(7),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.primaryLight,
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: Icon(
+                                            pkg.toLowerCase().contains('flacon')
+                                                ? Icons.medication_liquid_rounded
+                                                : Icons.medication_rounded,
+                                            color: AppColors.primaryBlue,
+                                            size: 20,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            med.cleanCommercialName,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 14.5,
+                                              color: AppColors.slateDark,
+                                            ),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
+                                    const SizedBox(height: 8),
+                                    // Ligne 2 : Badges (Hors base, Forme, Conditionnement) à gauche + Actions à droite
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.center,
+                                      children: [
+                                        Expanded(
+                                          child: Wrap(
+                                            spacing: 6,
+                                            runSpacing: 4,
                                             children: [
-                                              Expanded(
-                                                child: Text(
-                                                  med.cleanCommercialName,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 14.5,
-                                                    color: AppColors.slateDark,
-                                                  ),
-                                                ),
-                                              ),
                                               if (med.isCustom)
                                                 Container(
-                                                  margin: const EdgeInsets.only(left: 6),
-                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                                                   decoration: BoxDecoration(
                                                     color: Colors.amber.shade50,
                                                     borderRadius: BorderRadius.circular(6),
@@ -335,153 +346,150 @@ class _MedicineCatalogPickerDialogState extends State<MedicineCatalogPickerDialo
                                                     style: TextStyle(
                                                       color: Colors.amber.shade900,
                                                       fontWeight: FontWeight.bold,
-                                                      fontSize: 10.5,
+                                                      fontSize: 11,
+                                                    ),
+                                                  ),
+                                                ),
+                                              if (form.isNotEmpty)
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.blue.shade50,
+                                                    borderRadius: BorderRadius.circular(6),
+                                                    border: Border.all(color: Colors.blue.shade200),
+                                                  ),
+                                                  child: Text(
+                                                    form,
+                                                    style: TextStyle(
+                                                      color: Colors.blue.shade900,
+                                                      fontWeight: FontWeight.w600,
+                                                      fontSize: 11.5,
+                                                    ),
+                                                  ),
+                                                ),
+                                              if (pkg.isNotEmpty)
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.teal.shade50,
+                                                    borderRadius: BorderRadius.circular(6),
+                                                    border: Border.all(color: Colors.teal.shade200),
+                                                  ),
+                                                  child: Text(
+                                                    pkg,
+                                                    style: TextStyle(
+                                                      color: Colors.teal.shade900,
+                                                      fontWeight: FontWeight.bold,
+                                                      fontSize: 11.5,
                                                     ),
                                                   ),
                                                 ),
                                             ],
                                           ),
-                                          if (form.isNotEmpty || pkg.isNotEmpty)
-                                            Padding(
-                                              padding: const EdgeInsets.only(top: 3),
-                                              child: Wrap(
-                                                spacing: 6,
-                                                runSpacing: 4,
-                                                children: [
-                                                  if (form.isNotEmpty)
-                                                    Container(
-                                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                      decoration: BoxDecoration(
-                                                        color: Colors.blue.shade50,
-                                                        borderRadius: BorderRadius.circular(6),
-                                                        border: Border.all(color: Colors.blue.shade200),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (med.isCustom) ...[
+                                              IconButton(
+                                                icon: const Icon(Icons.edit_outlined, color: AppColors.primaryBlue, size: 20),
+                                                tooltip: 'Modifier ce médicament hors base',
+                                                visualDensity: VisualDensity.compact,
+                                                padding: EdgeInsets.zero,
+                                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                                onPressed: () async {
+                                                  final updated = await CreateCustomMedicineDialog.show(
+                                                    context,
+                                                    medicineToEdit: med,
+                                                  );
+                                                  if (updated != null) {
+                                                    _performSearch(_searchController.text);
+                                                  }
+                                                },
+                                              ),
+                                              const SizedBox(width: 2),
+                                              IconButton(
+                                                icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 20),
+                                                tooltip: 'Supprimer ce médicament hors base',
+                                                visualDensity: VisualDensity.compact,
+                                                padding: EdgeInsets.zero,
+                                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                                onPressed: () async {
+                                                  final confirm = await showDialog<bool>(
+                                                    context: context,
+                                                    builder: (ctx) => AlertDialog(
+                                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                                      title: const Row(
+                                                        children: [
+                                                          Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
+                                                          SizedBox(width: 10),
+                                                          Expanded(
+                                                            child: Text('Supprimer le médicament ?', style: TextStyle(fontSize: 17)),
+                                                          ),
+                                                        ],
                                                       ),
-                                                      child: Text(
-                                                        form,
-                                                        style: TextStyle(
-                                                          color: Colors.blue.shade900,
-                                                          fontWeight: FontWeight.w600,
-                                                          fontSize: 11.5,
+                                                      content: Text(
+                                                        'Voulez-vous vraiment supprimer "${med.cleanCommercialName}" du catalogue des médicaments ajoutés ?',
+                                                        style: const TextStyle(fontSize: 14),
+                                                      ),
+                                                      actions: [
+                                                        TextButton(
+                                                          onPressed: () => Navigator.of(ctx).pop(false),
+                                                          child: const Text('Annuler'),
                                                         ),
-                                                      ),
-                                                    ),
-                                                  if (pkg.isNotEmpty)
-                                                    Container(
-                                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                      decoration: BoxDecoration(
-                                                        color: Colors.teal.shade50,
-                                                        borderRadius: BorderRadius.circular(6),
-                                                        border: Border.all(color: Colors.teal.shade200),
-                                                      ),
-                                                      child: Text(
-                                                        pkg,
-                                                        style: TextStyle(
-                                                          color: Colors.teal.shade900,
-                                                          fontWeight: FontWeight.bold,
-                                                          fontSize: 11.5,
+                                                        ElevatedButton(
+                                                          style: ElevatedButton.styleFrom(
+                                                            backgroundColor: Colors.red,
+                                                            foregroundColor: Colors.white,
+                                                          ),
+                                                          onPressed: () => Navigator.of(ctx).pop(true),
+                                                          child: const Text('Supprimer'),
                                                         ),
-                                                      ),
+                                                      ],
                                                     ),
-                                                ],
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    if (med.isCustom) ...[
-                                      IconButton(
-                                        icon: const Icon(Icons.edit_outlined, color: AppColors.primaryBlue, size: 20),
-                                        tooltip: 'Modifier ce médicament hors base',
-                                        visualDensity: VisualDensity.compact,
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                                        onPressed: () async {
-                                          final updated = await CreateCustomMedicineDialog.show(
-                                            context,
-                                            medicineToEdit: med,
-                                          );
-                                          if (updated != null) {
-                                            _performSearch(_searchController.text);
-                                          }
-                                        },
-                                      ),
-                                      const SizedBox(width: 4),
-                                      IconButton(
-                                        icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 20),
-                                        tooltip: 'Supprimer ce médicament hors base',
-                                        visualDensity: VisualDensity.compact,
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                                        onPressed: () async {
-                                          final confirm = await showDialog<bool>(
-                                            context: context,
-                                            builder: (ctx) => AlertDialog(
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                              title: const Row(
-                                                children: [
-                                                  Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
-                                                  SizedBox(width: 10),
-                                                  Text('Supprimer le médicament ?', style: TextStyle(fontSize: 17)),
-                                                ],
-                                              ),
-                                              content: Text(
-                                                'Voulez-vous vraiment supprimer "${med.cleanCommercialName}" du catalogue des médicaments ajoutés ?',
-                                                style: const TextStyle(fontSize: 14),
-                                              ),
-                                              actions: [
-                                                TextButton(
-                                                  onPressed: () => Navigator.of(ctx).pop(false),
-                                                  child: const Text('Annuler'),
-                                                ),
-                                                ElevatedButton(
-                                                  style: ElevatedButton.styleFrom(
-                                                    backgroundColor: Colors.red,
-                                                    foregroundColor: Colors.white,
-                                                  ),
-                                                  onPressed: () => Navigator.of(ctx).pop(true),
-                                                  child: const Text('Supprimer'),
-                                                ),
-                                              ],
-                                            ),
-                                          );
+                                                  );
 
-                                          if (confirm == true) {
-                                            await MedicinesCatalogService.instance.deleteCustomMedicine(med);
-                                            final inStock = DatabaseService.instance.findExistingMedicine(
-                                              commercialName: med.cleanCommercialName,
-                                              form: med.form,
-                                              dosage: med.packaging,
-                                            );
-                                            if (inStock != null) {
-                                              await DatabaseService.instance.deleteMedicine(inStock.cipGtin);
-                                            } else {
-                                              await DatabaseService.instance.recordMedicineDeletion(med.cleanCommercialName);
-                                            }
-                                            _performSearch(_searchController.text);
-                                            if (context.mounted) {
-                                              ScaffoldMessenger.of(context).showSnackBar(
-                                                SnackBar(
-                                                  content: Text('Médicament "${med.cleanCommercialName}" supprimé.'),
-                                                  backgroundColor: Colors.red.shade700,
-                                                ),
-                                              );
-                                            }
-                                          }
-                                        },
-                                      ),
-                                      const SizedBox(width: 4),
-                                    ],
-                                    ElevatedButton(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppColors.primaryBlue,
-                                        foregroundColor: Colors.white,
-                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                        visualDensity: VisualDensity.compact,
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                      ),
-                                      onPressed: () => Navigator.of(context).pop(med),
-                                      child: const Text('Choisir', style: TextStyle(fontSize: 12)),
+                                                  if (confirm == true) {
+                                                    await MedicinesCatalogService.instance.deleteCustomMedicine(med);
+                                                    final inStock = DatabaseService.instance.findExistingMedicine(
+                                                      commercialName: med.cleanCommercialName,
+                                                      form: med.form,
+                                                      dosage: med.packaging,
+                                                    );
+                                                    if (inStock != null) {
+                                                      await DatabaseService.instance.deleteMedicine(inStock.cipGtin);
+                                                    } else {
+                                                      await DatabaseService.instance.recordMedicineDeletion(med.cleanCommercialName);
+                                                    }
+                                                    _performSearch(_searchController.text);
+                                                    if (context.mounted) {
+                                                      ScaffoldMessenger.of(context).showSnackBar(
+                                                        SnackBar(
+                                                          content: Text('Médicament "${med.cleanCommercialName}" supprimé.'),
+                                                          backgroundColor: Colors.red.shade700,
+                                                        ),
+                                                      );
+                                                    }
+                                                  }
+                                                },
+                                              ),
+                                              const SizedBox(width: 6),
+                                            ],
+                                            ElevatedButton(
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: AppColors.primaryBlue,
+                                                foregroundColor: Colors.white,
+                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                                visualDensity: VisualDensity.compact,
+                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                              ),
+                                              onPressed: () => Navigator.of(context).pop(med),
+                                              child: const Text('Choisir', style: TextStyle(fontSize: 12)),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
