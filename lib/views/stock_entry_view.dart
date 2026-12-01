@@ -88,6 +88,10 @@ class _StockEntryViewState extends State<StockEntryView> {
   Future<void> _processBarcode(String rawBarcode) async {
     setState(() => _isLoading = true);
 
+    final prevCip = _cipController.text.trim();
+    final wasAutoAssignedTempCode = _isAssigned &&
+        (prevCip.startsWith('CODE_') || RegExp(r'^17\d{11}$').hasMatch(prevCip));
+
     final parsed = Gs1DataMatrixParser.parse(rawBarcode);
     final gtin = parsed.gtin ?? rawBarcode.trim();
     _cipController.text = gtin;
@@ -111,6 +115,22 @@ class _StockEntryViewState extends State<StockEntryView> {
         _expiryFocusNode.requestFocus();
       } else {
         _quantityFocusNode.requestFocus();
+      }
+    } else if (wasAutoAssignedTempCode && _nameController.text.trim().isNotEmpty) {
+      // Le médicament vient d'être choisi manuellement : on lui associe directement le code scanné
+      if (parsed.requiresManualExpiry) {
+        _expiryFocusNode.requestFocus();
+      } else {
+        _quantityFocusNode.requestFocus();
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Code $gtin associé à ${_nameController.text.trim()}'),
+            backgroundColor: AppColors.primaryBlue,
+            duration: const Duration(seconds: 2),
+          ),
+        );
       }
     } else {
       // Code non encore assigné : ouvrir directement la sélection de la base
@@ -144,7 +164,9 @@ class _StockEntryViewState extends State<StockEntryView> {
   void _applyCatalogMedicine(CatalogMedicine selected) {
     setState(() {
       final now = DateTime.now();
-      final gtin = _cipController.text.trim().isEmpty ? 'CODE_${now.millisecondsSinceEpoch}' : _cipController.text.trim();
+      final gtin = _cipController.text.trim().isEmpty
+          ? '${now.millisecondsSinceEpoch}'
+          : _cipController.text.trim();
 
       _cipController.text = gtin;
       _nameController.text = selected.cleanCommercialName;
@@ -254,6 +276,7 @@ class _StockEntryViewState extends State<StockEntryView> {
       final gtin = _cipController.text.trim();
 
       final medicine = _existingMedicine?.copyWith(
+            cipGtin: gtin,
             commercialName: _nameController.text.trim(),
             form: _formGaleniqueController.text.trim(),
             dosage: _packagingController.text.trim(),
