@@ -55,6 +55,9 @@ class _DashboardViewState extends State<DashboardView> {
   };
 
   StockAlertLevel? _selectedFilter;
+  MedicineSourceFilter _sourceFilter = MedicineSourceFilter.all;
+  int _databaseCount = 0;
+  int _manualCount = 0;
   bool _isLoading = true;
   StreamSubscription<SyncStatus>? _syncSub;
 
@@ -101,13 +104,41 @@ class _DashboardViewState extends State<DashboardView> {
 
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
+    await MedicinesCatalogService.instance.loadCatalog();
     final allMeds = await DatabaseService.instance.getAllMedicines();
     final summary = ExpiryNotificationService.instance.computeSummary(allMeds);
 
-    final meds = await DatabaseService.instance.getAllMedicines(
+    int dbCount = 0;
+    int manCount = 0;
+    for (final m in allMeds) {
+      final isOfficial = MedicinesCatalogService.instance.isOfficialMedicineSync(
+        commercialName: m.commercialName,
+        form: m.form,
+        dosage: m.dosage,
+      );
+      if (isOfficial) {
+        dbCount++;
+      } else {
+        manCount++;
+      }
+    }
+
+    var meds = await DatabaseService.instance.getAllMedicines(
       searchQuery: _searchController.text,
       alertFilter: _selectedFilter,
     );
+
+    if (_sourceFilter != MedicineSourceFilter.all) {
+      meds = meds.where((m) {
+        final isOfficial = MedicinesCatalogService.instance.isOfficialMedicineSync(
+          commercialName: m.commercialName,
+          form: m.form,
+          dosage: m.dosage,
+        );
+        return _sourceFilter == MedicineSourceFilter.database ? isOfficial : !isOfficial;
+      }).toList();
+    }
+
     final stats = await DatabaseService.instance.getDashboardStats();
 
     if (mounted) {
@@ -115,6 +146,8 @@ class _DashboardViewState extends State<DashboardView> {
         _allMedicines = allMeds;
         _expirySummary = summary;
         _medicines = meds;
+        _databaseCount = dbCount;
+        _manualCount = manCount;
         _stats = stats;
         _isLoading = false;
       });
@@ -972,7 +1005,64 @@ class _DashboardViewState extends State<DashboardView> {
                 ),
                 onChanged: (_) => _loadData(),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 10),
+
+              // Menu déroulant de filtrage par origine (Tous, Base de données, Ajoutés manuellement)
+              DropdownButtonFormField<MedicineSourceFilter>(
+                initialValue: _sourceFilter,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.filter_list_rounded, color: AppColors.primaryBlue, size: 20),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: Colors.grey.shade200),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: Colors.grey.shade200),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.5),
+                  ),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: MedicineSourceFilter.all,
+                    child: Text(
+                      'Tous les médicaments (${_allMedicines.length})',
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.slateDark),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: MedicineSourceFilter.database,
+                    child: Text(
+                      'Base de données ($_databaseCount)',
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.primaryDark),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: MedicineSourceFilter.manual,
+                    child: Text(
+                      'Ajoutés manuellement ($_manualCount)',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Colors.amber.shade900),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                onChanged: (val) {
+                  if (val != null) {
+                    setState(() => _sourceFilter = val);
+                    _loadData();
+                  }
+                },
+              ),
+              const SizedBox(height: 18),
 
               // Liste des médicaments en stock
               Row(
@@ -1013,7 +1103,9 @@ class _DashboardViewState extends State<DashboardView> {
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
-                            _searchController.text.isNotEmpty || _selectedFilter != null
+                            _searchController.text.isNotEmpty ||
+                                    _selectedFilter != null ||
+                                    _sourceFilter != MedicineSourceFilter.all
                                 ? Icons.search_off_rounded
                                 : Icons.inventory_2_outlined,
                             size: 46,
@@ -1022,21 +1114,27 @@ class _DashboardViewState extends State<DashboardView> {
                         ),
                         const SizedBox(height: 16),
                         Text(
-                          _searchController.text.isNotEmpty || _selectedFilter != null
+                          _searchController.text.isNotEmpty ||
+                                  _selectedFilter != null ||
+                                  _sourceFilter != MedicineSourceFilter.all
                               ? 'Aucun résultat correspondant'
                               : 'Aucun échantillon en stock',
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5, color: AppColors.slateDark),
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          _searchController.text.isNotEmpty || _selectedFilter != null
+                          _searchController.text.isNotEmpty ||
+                                  _selectedFilter != null ||
+                                  _sourceFilter != MedicineSourceFilter.all
                               ? 'Aucun médicament ne correspond à vos filtres actuels. Modifiez votre recherche ou réinitialisez.'
                               : 'Scannez une boîte avec votre douchette USB ou caméra, ou enregistrez une réception de délégué.',
                           textAlign: TextAlign.center,
                           style: const TextStyle(color: AppColors.slateMedium, fontSize: 13),
                         ),
                         const SizedBox(height: 20),
-                        if (_searchController.text.isNotEmpty || _selectedFilter != null)
+                        if (_searchController.text.isNotEmpty ||
+                            _selectedFilter != null ||
+                            _sourceFilter != MedicineSourceFilter.all)
                           Wrap(
                             spacing: 10,
                             runSpacing: 10,
@@ -1080,7 +1178,10 @@ class _DashboardViewState extends State<DashboardView> {
                               OutlinedButton.icon(
                                 onPressed: () {
                                   _searchController.clear();
-                                  setState(() => _selectedFilter = null);
+                                  setState(() {
+                                    _selectedFilter = null;
+                                    _sourceFilter = MedicineSourceFilter.all;
+                                  });
                                   _loadData();
                                 },
                                 icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -1228,12 +1329,39 @@ class _DashboardViewState extends State<DashboardView> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (form.isNotEmpty || packaging.isNotEmpty) ...[
+                        if (form.isNotEmpty ||
+                            packaging.isNotEmpty ||
+                            !MedicinesCatalogService.instance.isOfficialMedicineSync(
+                              commercialName: med.commercialName,
+                              form: med.form,
+                              dosage: med.dosage,
+                            )) ...[
                           const SizedBox(height: 5),
                           Wrap(
                             spacing: 6,
                             runSpacing: 4,
                             children: [
+                              if (!MedicinesCatalogService.instance.isOfficialMedicineSync(
+                                commercialName: med.commercialName,
+                                form: med.form,
+                                dosage: med.dosage,
+                              ))
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.amber.shade50,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: Colors.amber.shade400, width: 0.8),
+                                  ),
+                                  child: Text(
+                                    'Ajouté manuellement',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.amber.shade900,
+                                    ),
+                                  ),
+                                ),
                               if (form.isNotEmpty)
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),

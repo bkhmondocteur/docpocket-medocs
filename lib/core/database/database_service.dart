@@ -427,6 +427,194 @@ class DatabaseService {
     await AutoBackupService.instance.triggerAutoBackup();
   }
 
+  /// Recherche si une fiche du catalogue officiel existe déjà en stock (en excluant optionnellement un GTIN source)
+  Future<Medicine?> findExistingMedicineForCatalog(
+    CatalogMedicine target, {
+    String? excludeCipGtin,
+  }) async {
+    await init();
+    final normName = normalizeKey(target.cleanCommercialName);
+    final normForm = normalizeKey(target.form);
+    final normDosage = normalizeKey(target.packaging);
+
+    if (normName.isEmpty) return null;
+
+    for (final med in _medicines.values) {
+      if (excludeCipGtin != null && med.cipGtin == excludeCipGtin) continue;
+      if (normalizeKey(med.commercialName) == normName &&
+          normalizeKey(med.form) == normForm &&
+          normalizeKey(med.dosage) == normDosage) {
+        return med;
+      }
+    }
+    return null;
+  }
+
+  /// Permute un médicament saisi manuellement vers une référence de la base de données officielle.
+  /// Transfère le code-barres (GTIN/CIP), les quantités, dates de péremption, numéros de lot et l'historique,
+  /// puis supprime l'ancienne fiche manuelle (stock + catalogue hors base) et synchronise avec Supabase.
+  Future<Medicine> swapMedicineToCatalog({
+    required String sourceCipGtin,
+    required CatalogMedicine targetCatalog,
+    bool transferBarcodeToExisting = false,
+  }) async {
+    await init();
+    final source = _medicines[sourceCipGtin];
+    if (source == null) {
+      throw Exception('Médicament source introuvable en stock.');
+    }
+
+    final existingTarget = await findExistingMedicineForCatalog(
+      targetCatalog,
+      excludeCipGtin: sourceCipGtin,
+    );
+
+    final now = DateTime.now();
+    final updateTime = now.add(const Duration(milliseconds: 1));
+    final sourceNormName = normalizeKey(source.commercialName);
+    final targetNormName = normalizeKey(targetCatalog.cleanCommercialName);
+    final nameChanged = sourceNormName != targetNormName;
+
+    late Medicine result;
+
+    if (existingTarget == null) {
+      // Cas A : Le médicament officiel n'existe pas encore dans le stock ->
+      // on conserve le GTIN, les lots, les quantités et les mouvements en mettant à jour toute l'identité officielle.
+      result = source.copyWith(
+        commercialName: targetCatalog.cleanCommercialName,
+        dci: targetCatalog.dci,
+        dosage: targetCatalog.packaging,
+        form: targetCatalog.form,
+        therapeuticClass: targetCatalog.therapeuticClass,
+        laboratory: targetCatalog.laboratory,
+        updatedAt: updateTime,
+      );
+      _medicines[sourceCipGtin] = result;
+
+      // Mettre à jour le nom snapshot des mouvements existants
+      for (int i = 0; i < _movements.length; i++) {
+        final mov = _movements[i];
+        if (mov.medicineId == source.id) {
+          _movements[i] = StockMovement(
+            id: mov.id,
+            medicineId: mov.medicineId,
+            batchId: mov.batchId,
+            type: mov.type,
+            quantity: mov.quantity,
+            movementDate: mov.movementDate,
+            patientIdentifier: mov.patientIdentifier,
+            medicineNameSnapshot: result.commercialName,
+            batchNumberSnapshot: mov.batchNumberSnapshot,
+            note: mov.note,
+          );
+        }
+      }
+    } else {
+      // Cas B : Le médicament officiel existe déjà en stock ->
+      // on fusionne tous les lots (lot + péremption + quantité) et les mouvements vers la fiche officielle,
+      // puis on supprime la fiche saisie manuellement.
+      final mergedBatches = List<MedicineBatch>.from(existingTarget.batches);
+
+      for (final sb in source.batches) {
+        final sbLot = sb.batchNumber.toLowerCase().trim();
+        final matchIdx = mergedBatches.indexWhere((tb) =>
+            tb.batchNumber.toLowerCase().trim() == sbLot &&
+            tb.expiryDate.year == sb.expiryDate.year &&
+            tb.expiryDate.month == sb.expiryDate.month &&
+            tb.expiryDate.day == sb.expiryDate.day);
+
+        if (matchIdx >= 0) {
+          final tb = mergedBatches[matchIdx];
+          mergedBatches[matchIdx] = tb.copyWith(
+            quantity: tb.quantity + sb.quantity,
+            initialQuantity: tb.initialQuantity + sb.initialQuantity,
+          );
+        } else {
+          final hasIdCollision = mergedBatches.any((tb) => tb.id == sb.id);
+          mergedBatches.add(
+            sb.copyWith(
+              id: hasIdCollision ? 'batch_${now.millisecondsSinceEpoch}_${mergedBatches.length}' : sb.id,
+              medicineId: existingTarget.id,
+            ),
+          );
+        }
+      }
+
+      // Réaffecter tous les mouvements de la fiche source vers la fiche officielle cible
+      for (int i = 0; i < _movements.length; i++) {
+        final mov = _movements[i];
+        if (mov.medicineId == source.id) {
+          _movements[i] = StockMovement(
+            id: mov.id,
+            medicineId: existingTarget.id,
+            batchId: mov.batchId,
+            type: mov.type,
+            quantity: mov.quantity,
+            movementDate: mov.movementDate,
+            patientIdentifier: mov.patientIdentifier,
+            medicineNameSnapshot: targetCatalog.cleanCommercialName,
+            batchNumberSnapshot: mov.batchNumberSnapshot,
+            note: mov.note,
+          );
+        }
+      }
+      _movements.sort((a, b) => b.movementDate.compareTo(a.movementDate));
+
+      final finalGtin = transferBarcodeToExisting ? source.cipGtin : existingTarget.cipGtin;
+
+      _medicines.remove(source.cipGtin);
+      if (finalGtin != existingTarget.cipGtin) {
+        _medicines.remove(existingTarget.cipGtin);
+        _deletedMedicines[existingTarget.cipGtin] = now;
+      } else {
+        _deletedMedicines[source.cipGtin] = now;
+      }
+
+      result = existingTarget.copyWith(
+        cipGtin: finalGtin,
+        commercialName: targetCatalog.cleanCommercialName,
+        dci: targetCatalog.dci.isNotEmpty ? targetCatalog.dci : existingTarget.dci,
+        dosage: targetCatalog.packaging.isNotEmpty ? targetCatalog.packaging : existingTarget.dosage,
+        form: targetCatalog.form.isNotEmpty ? targetCatalog.form : existingTarget.form,
+        therapeuticClass: targetCatalog.therapeuticClass.isNotEmpty
+            ? targetCatalog.therapeuticClass
+            : existingTarget.therapeuticClass,
+        laboratory: targetCatalog.laboratory.isNotEmpty ? targetCatalog.laboratory : existingTarget.laboratory,
+        batches: mergedBatches,
+        updatedAt: updateTime,
+      );
+      _medicines[finalGtin] = result;
+    }
+
+    // Supprimer l'ancienne entrée du catalogue personnalisé ("Hors base") si elle existe
+    try {
+      final customMeds = await MedicinesCatalogService.instance.getCustomMedicines();
+      final matches = customMeds
+          .where((m) =>
+              normalizeKey(m.cleanCommercialName) == sourceNormName &&
+              (!targetCatalog.isCustom || nameChanged))
+          .toList();
+      for (final customMed in matches) {
+        await MedicinesCatalogService.instance.deleteCustomMedicine(customMed);
+      }
+    } catch (_) {}
+
+    // Propager la suppression de l'ancien nom hors-base si le nom a changé
+    if (nameChanged) {
+      _deletedMedicines[source.commercialName.toLowerCase().trim()] = now;
+      _deletedMedicines[sourceNormName] = now;
+    }
+
+    // S'assurer que la fiche cible résultante n'est jamais bloquée par un tombstone
+    _deletedMedicines.remove(result.cipGtin);
+    _deletedMedicines.remove(result.commercialName.toLowerCase().trim());
+    _deletedMedicines.remove(targetNormName);
+
+    await _persist();
+    await AutoBackupService.instance.triggerAutoBackup();
+    return result;
+  }
+
   // --------------------------------------------------------------------------
   // FLUX ENTRÉE EN STOCK
   // --------------------------------------------------------------------------

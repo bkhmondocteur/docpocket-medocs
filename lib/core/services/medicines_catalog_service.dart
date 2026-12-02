@@ -2,6 +2,26 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Filtre d'origine des médicaments (Tous, Base de données officielle, ou Ajoutés manuellement)
+enum MedicineSourceFilter {
+  all,
+  database,
+  manual,
+}
+
+extension MedicineSourceFilterExt on MedicineSourceFilter {
+  String get label {
+    switch (this) {
+      case MedicineSourceFilter.all:
+        return 'Tous les médicaments';
+      case MedicineSourceFilter.database:
+        return 'Base de données';
+      case MedicineSourceFilter.manual:
+        return 'Ajoutés manuellement';
+    }
+  }
+}
+
 /// Modèle d'un médicament du dictionnaire de référence pharmaceutique
 class CatalogMedicine {
   final String name;              // Nom complet d'origine (ex: DOLIPRANE 1000mg Comp.sec. Bt 8)
@@ -121,10 +141,30 @@ class MedicinesCatalogService {
   static const String _prefKeyCustomMeds = 'docpocket_custom_catalog_medicines_v2';
   List<CatalogMedicine>? _catalog;
   final List<CatalogMedicine> _customCatalog = [];
+  final Set<String> _officialKeys = {};
   bool _isLoading = false;
 
   bool get isLoaded => _catalog != null;
   int get count => _catalog?.length ?? 0;
+
+  static String _normPart(String s) => s.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  static String _identityKey(String name, String form, String packaging) =>
+      '${_normPart(name)}|${_normPart(form)}|${_normPart(packaging)}';
+
+  /// Indique de façon synchrone (après chargement du catalogue) si un médicament appartient à la base officielle
+  bool isOfficialMedicineSync({
+    required String commercialName,
+    required String form,
+    required String dosage,
+  }) {
+    final key = _identityKey(commercialName, form, dosage);
+    final inCustom = _customCatalog.any(
+      (m) => _identityKey(m.cleanCommercialName, m.form, m.packaging) == key,
+    );
+    if (inCustom) return false;
+    return _officialKeys.contains(key);
+  }
 
   /// Retourne la liste des médicaments personnalisés créés par l'utilisateur
   Future<List<CatalogMedicine>> getCustomMedicines() async {
@@ -147,6 +187,11 @@ class MedicinesCatalogService {
       final jsonString = await rootBundle.loadString('assets/data/medicines_database.json');
       final list = json.decode(jsonString) as List<dynamic>;
       final baseCatalog = list.map((item) => CatalogMedicine.fromMap(item as Map<String, dynamic>)).toList();
+
+      _officialKeys.clear();
+      for (final m in baseCatalog) {
+        _officialKeys.add(_identityKey(m.cleanCommercialName, m.form, m.packaging));
+      }
 
       // 2. Charger les médicaments personnalisés ajoutés par le médecin
       final prefs = await SharedPreferences.getInstance();
@@ -351,20 +396,39 @@ class MedicinesCatalogService {
     }
   }
 
-  /// Recherche par nom commercial, DCI ou laboratoire
-  Future<List<CatalogMedicine>> search(String query, {int limit = 60}) async {
+  /// Recherche par nom commercial, DCI ou laboratoire avec filtre d'origine optionnel
+  Future<List<CatalogMedicine>> search(
+    String query, {
+    int limit = 60,
+    MedicineSourceFilter sourceFilter = MedicineSourceFilter.all,
+  }) async {
     final catalog = await loadCatalog();
     final q = query.trim().toLowerCase();
 
+    final Iterable<CatalogMedicine> sourceFiltered;
+    switch (sourceFilter) {
+      case MedicineSourceFilter.all:
+        sourceFiltered = catalog;
+        break;
+      case MedicineSourceFilter.database:
+        sourceFiltered = catalog.where((med) => !med.isCustom);
+        break;
+      case MedicineSourceFilter.manual:
+        sourceFiltered = catalog.where((med) => med.isCustom);
+        break;
+    }
+
+    final effectiveLimit = sourceFilter == MedicineSourceFilter.manual ? 500 : limit;
+
     if (q.isEmpty) {
-      return catalog.take(limit).toList();
+      return sourceFiltered.take(effectiveLimit).toList();
     }
 
     final words = q.split(' ').where((w) => w.isNotEmpty).toList();
 
-    return catalog.where((med) {
+    return sourceFiltered.where((med) {
       final text = '${med.name} ${med.cleanCommercialName} ${med.dci} ${med.form} ${med.laboratory}'.toLowerCase();
       return words.every((w) => text.contains(w));
-    }).take(limit).toList();
+    }).take(effectiveLimit).toList();
   }
 }

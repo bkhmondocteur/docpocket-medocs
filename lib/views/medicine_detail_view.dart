@@ -11,6 +11,7 @@ import 'widgets/add_batch_dialog.dart';
 import 'widgets/add_boxes_dialog.dart';
 import 'widgets/camera_scanner_modal.dart';
 import 'widgets/create_custom_medicine_dialog.dart';
+import 'widgets/medicine_catalog_picker.dart';
 
 /// Fiche détaillée du médicament avec historique des lots et des mouvements
 class MedicineDetailView extends StatefulWidget {
@@ -342,6 +343,244 @@ class _MedicineDetailViewState extends State<MedicineDetailView> {
     labCtrl.dispose();
   }
 
+  Future<void> _swapToCatalogMedicine() async {
+    final words = _medicine.commercialName.trim().split(RegExp(r'\s+'));
+    final initialSearch = (words.isNotEmpty && words.first.length >= 3)
+        ? words.first
+        : _medicine.commercialName.trim();
+
+    final chosen = await MedicineCatalogPickerDialog.show(
+      context,
+      initialQuery: initialSearch,
+      initialSourceFilter: MedicineSourceFilter.database,
+    );
+    if (chosen == null || !mounted) return;
+
+    final existingTarget = await DatabaseService.instance.findExistingMedicineForCatalog(
+      chosen,
+      excludeCipGtin: _medicine.cipGtin,
+    );
+    if (!mounted) return;
+
+    bool transferBarcode = existingTarget == null ||
+        existingTarget.cipGtin.startsWith('CODE_') ||
+        RegExp(r'^17\d{11}$').hasMatch(existingTarget.cipGtin);
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Row(
+            children: [
+              Icon(Icons.swap_horiz_rounded, color: AppColors.primaryBlue, size: 28),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Permuter vers la base ?',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.red.shade200),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Fiche actuelle (sera supprimée) :',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.red.shade800),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          _medicine.commercialName,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: AppColors.slateDark),
+                        ),
+                        Text(
+                          '${_medicine.totalStock} boîte(s) • ${_medicine.batches.length} lot(s) • Code : ${_medicine.cipGtin}',
+                          style: const TextStyle(fontSize: 12, color: AppColors.slateMedium),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6),
+                    child: Center(
+                      child: Icon(Icons.arrow_downward_rounded, color: AppColors.primaryBlue, size: 22),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.green.shade300),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Destination (Base officielle) :',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.green.shade800),
+                              ),
+                            ),
+                            if (existingTarget != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.blue.shade50,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: Colors.blue.shade200),
+                                ),
+                                child: Text(
+                                  'Fusion avec stock existant',
+                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blue.shade900),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          chosen.cleanDisplayLabel,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: AppColors.slateDark),
+                        ),
+                        if (chosen.dci.isNotEmpty || chosen.laboratory.isNotEmpty)
+                          Text(
+                            '${chosen.dci}${chosen.laboratory.isNotEmpty ? " • ${chosen.laboratory}" : ""}',
+                            style: const TextStyle(fontSize: 12, color: AppColors.slateMedium),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Les quantités, numéros de lot, dates de péremption et l’historique seront transférés automatiquement.',
+                    style: TextStyle(fontSize: 12.5, color: AppColors.slateMedium),
+                  ),
+                  if (existingTarget != null && existingTarget.cipGtin != _medicine.cipGtin) ...[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Code-barres / GTIN à conserver :',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppColors.slateDark),
+                    ),
+                    const SizedBox(height: 6),
+                    InkWell(
+                      onTap: () => setDialogState(() => transferBarcode = true),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Icon(
+                              transferBarcode ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                              color: transferBarcode ? AppColors.primaryBlue : AppColors.slateMedium,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Transférer celui de la fiche actuelle (${_medicine.cipGtin})',
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () => setDialogState(() => transferBarcode = false),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Icon(
+                              !transferBarcode ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                              color: !transferBarcode ? AppColors.primaryBlue : AppColors.slateMedium,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Garder celui de la fiche existante (${existingTarget.cipGtin})',
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryBlue,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+              label: const Text('Permuter'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirm != true || !mounted) return;
+
+    try {
+      final result = await DatabaseService.instance.swapMedicineToCatalog(
+        sourceCipGtin: _medicine.cipGtin,
+        targetCatalog: chosen,
+        transferBarcodeToExisting: transferBarcode,
+      );
+      _medicine = result;
+      await _loadHistory(gtin: result.cipGtin);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Médicament permuté vers "${result.commercialName}" avec succès !'),
+            backgroundColor: AppColors.alertValid,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+            backgroundColor: AppColors.alertExpired,
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -352,6 +591,11 @@ class _MedicineDetailViewState extends State<MedicineDetailView> {
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.swap_horiz_rounded),
+            tooltip: 'Permuter vers un médicament de la base',
+            onPressed: _swapToCatalogMedicine,
+          ),
           IconButton(
             icon: const Icon(Icons.edit_outlined),
             tooltip: 'Modifier ce médicament',
@@ -435,6 +679,24 @@ class _MedicineDetailViewState extends State<MedicineDetailView> {
                                 ),
                               ),
                             ],
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: _swapToCatalogMedicine,
+                              icon: const Icon(Icons.swap_horiz_rounded, size: 19),
+                              label: const Text(
+                                'Permuter vers un médicament de la base',
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.primaryBlue,
+                                side: BorderSide(color: AppColors.primaryBlue.withValues(alpha: 0.6)),
+                                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            ),
                           ),
                         ],
                       ),

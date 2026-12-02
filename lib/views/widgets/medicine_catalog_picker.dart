@@ -7,13 +7,25 @@ import 'create_custom_medicine_dialog.dart';
 /// Boîte de dialogue de sélection épurée : affiche SEULEMENT le nom commercial, la forme et boîte/flacon
 class MedicineCatalogPickerDialog extends StatefulWidget {
   final String? initialQuery;
+  final MedicineSourceFilter initialSourceFilter;
 
-  const MedicineCatalogPickerDialog({super.key, this.initialQuery});
+  const MedicineCatalogPickerDialog({
+    super.key,
+    this.initialQuery,
+    this.initialSourceFilter = MedicineSourceFilter.all,
+  });
 
-  static Future<CatalogMedicine?> show(BuildContext context, {String? initialQuery}) {
+  static Future<CatalogMedicine?> show(
+    BuildContext context, {
+    String? initialQuery,
+    MedicineSourceFilter initialSourceFilter = MedicineSourceFilter.all,
+  }) {
     return showDialog<CatalogMedicine>(
       context: context,
-      builder: (_) => MedicineCatalogPickerDialog(initialQuery: initialQuery),
+      builder: (_) => MedicineCatalogPickerDialog(
+        initialQuery: initialQuery,
+        initialSourceFilter: initialSourceFilter,
+      ),
     );
   }
 
@@ -23,12 +35,14 @@ class MedicineCatalogPickerDialog extends StatefulWidget {
 
 class _MedicineCatalogPickerDialogState extends State<MedicineCatalogPickerDialog> {
   final _searchController = TextEditingController();
+  late MedicineSourceFilter _sourceFilter;
   List<CatalogMedicine> _results = [];
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
+    _sourceFilter = widget.initialSourceFilter;
     if (widget.initialQuery != null) {
       _searchController.text = widget.initialQuery!;
     }
@@ -43,7 +57,11 @@ class _MedicineCatalogPickerDialogState extends State<MedicineCatalogPickerDialo
 
   Future<void> _performSearch(String query) async {
     setState(() => _isLoading = true);
-    final results = await MedicinesCatalogService.instance.search(query, limit: 60);
+    final results = await MedicinesCatalogService.instance.search(
+      query,
+      limit: 60,
+      sourceFilter: _sourceFilter,
+    );
     if (mounted) {
       setState(() {
         _results = results;
@@ -120,6 +138,44 @@ class _MedicineCatalogPickerDialogState extends State<MedicineCatalogPickerDialo
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
               ),
               onChanged: _performSearch,
+            ),
+            const SizedBox(height: 8),
+
+            // Menu déroulant d'origine (Tous, Base de données, Ajoutés manuellement)
+            DropdownButtonFormField<MedicineSourceFilter>(
+              initialValue: _sourceFilter,
+              isExpanded: true,
+              isDense: true,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.filter_list_rounded, color: AppColors.primaryBlue, size: 18),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                filled: true,
+                fillColor: Colors.grey.shade50,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+              ),
+              items: MedicineSourceFilter.values.map((f) {
+                return DropdownMenuItem<MedicineSourceFilter>(
+                  value: f,
+                  child: Text(
+                    f.label,
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.slateDark),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                );
+              }).toList(),
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() => _sourceFilter = val);
+                  _performSearch(_searchController.text);
+                }
+              },
             ),
             const SizedBox(height: 8),
 
