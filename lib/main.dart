@@ -43,37 +43,92 @@ class DocPocketMedocsApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(
           seedColor: AppColors.primaryBlue,
           primary: AppColors.primaryBlue,
-          secondary: AppColors.primaryDark,
+          secondary: AppColors.tealPrimary,
           surface: Colors.white,
+          surfaceTint: Colors.transparent,
         ),
-        fontFamily: '-apple-system',
+        fontFamily: 'Plus Jakarta Sans',
+        fontFamilyFallback: const ['-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
         appBarTheme: const AppBarTheme(
           centerTitle: false,
           elevation: 0,
+          scrolledUnderElevation: 0,
           backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
           foregroundColor: AppColors.slateDark,
         ),
         cardTheme: CardThemeData(
           color: Colors.white,
-          elevation: 1,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFE6ECF5), width: 1),
+          ),
+        ),
+        dialogTheme: DialogThemeData(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 8,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            elevation: 0,
+            backgroundColor: AppColors.primaryBlue,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13.5,
+              letterSpacing: -0.1,
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.primaryBlue,
+            side: const BorderSide(color: AppColors.slateLight, width: 1.3),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13.5,
+              letterSpacing: -0.1,
+            ),
+          ),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.primaryBlue,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+          ),
+        ),
+        dividerTheme: const DividerThemeData(
+          color: Color(0xFFE8EEF5),
+          thickness: 1,
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Colors.white,
+          fillColor: const Color(0xFFF8FAFC),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(13),
             borderSide: const BorderSide(color: AppColors.slateLight),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(13),
             borderSide: const BorderSide(color: AppColors.slateLight),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: AppColors.primaryBlue, width: 2),
+            borderRadius: BorderRadius.circular(13),
+            borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.8),
           ),
-          labelStyle: const TextStyle(color: AppColors.slateMedium),
+          labelStyle: const TextStyle(color: AppColors.slateMedium, fontSize: 13.5),
+          hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13.5),
         ),
       ),
       home: LicenseService.instance.isAuthenticated

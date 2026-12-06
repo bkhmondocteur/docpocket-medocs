@@ -438,44 +438,40 @@ class _StockEntryViewState extends State<StockEntryView> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Row(
-                                    children: [
-                                      const Icon(Icons.check_circle_rounded, color: AppColors.alertValid, size: 22),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        'Médicament Assigné',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.green.shade800,
-                                          fontSize: 13,
-                                        ),
+                                  const Icon(Icons.check_circle_rounded, color: AppColors.alertValid, size: 20),
+                                  const SizedBox(width: 6),
+                                  const Expanded(
+                                    child: Text(
+                                      'Assigné',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.alertValid,
+                                        fontSize: 13,
                                       ),
-                                    ],
+                                    ),
                                   ),
-                                  Row(
-                                    children: [
-                                      TextButton.icon(
-                                        onPressed: _openCatalogPicker,
-                                        icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                                        label: const Text('Changer'),
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: AppColors.primaryBlue,
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      TextButton.icon(
-                                        onPressed: _openCreateCustomMedicineDialog,
-                                        icon: const Icon(Icons.add_rounded, size: 18),
-                                        label: const Text('Nouveau'),
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: AppColors.primaryDark,
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        ),
-                                      ),
-                                    ],
+                                  TextButton.icon(
+                                    onPressed: _openCatalogPicker,
+                                    icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                                    label: const Text('Changer', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: AppColors.primaryBlue,
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    ),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: _openCreateCustomMedicineDialog,
+                                    icon: const Icon(Icons.add_rounded, size: 16),
+                                    label: const Text('Nouveau', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: AppColors.primaryDark,
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    ),
                                   ),
                                 ],
                               ),

@@ -237,34 +237,48 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
                   // Sélecteur de Rôle : Médecin ou Secrétaire
                   Container(
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade200,
+                      color: const Color(0xFFE2E8F0),
                       borderRadius: BorderRadius.circular(14),
                     ),
                     padding: const EdgeInsets.all(4),
                     child: TabBar(
                       controller: _tabController,
+                      dividerColor: Colors.transparent,
+                      indicatorSize: TabBarIndicatorSize.tab,
                       indicator: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.05),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
-                          ),
-                        ],
+                        borderRadius: BorderRadius.circular(11),
+                        boxShadow: AppColors.softShadow,
                       ),
-                      labelColor: AppColors.primaryDark,
+                      labelColor: AppColors.primaryBlue,
                       unselectedLabelColor: AppColors.slateMedium,
-                      labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
                       tabs: const [
                         Tab(
-                          icon: Icon(Icons.medical_services_rounded, size: 20),
-                          text: 'Je suis Médecin',
+                          height: 44,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.medical_services_rounded, size: 18),
+                              SizedBox(width: 6),
+                              Flexible(
+                                child: Text('Médecin', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+                              ),
+                            ],
+                          ),
                         ),
                         Tab(
-                          icon: Icon(Icons.badge_rounded, size: 20),
-                          text: 'Je suis Secrétaire',
+                          height: 44,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.badge_rounded, size: 18),
+                              SizedBox(width: 6),
+                              Flexible(
+                                child: Text('Secrétaire', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),

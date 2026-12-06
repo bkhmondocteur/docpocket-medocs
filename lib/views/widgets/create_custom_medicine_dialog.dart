@@ -350,7 +350,7 @@ class _CreateCustomMedicineDialogState extends State<CreateCustomMedicineDialog>
                       Expanded(
                         child: OutlinedButton(
                           onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
-                          child: const Text('Annuler'),
+                          child: const Text('Annuler', maxLines: 1, softWrap: false),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -374,7 +374,10 @@ class _CreateCustomMedicineDialogState extends State<CreateCustomMedicineDialog>
                           label: Text(
                             _isLoading
                                 ? (_isEditing ? 'Enregistrement...' : 'Création...')
-                                : (_isEditing ? 'Enregistrer les modifications' : 'Créer & Assigner'),
+                                : (_isEditing ? 'Enregistrer' : 'Créer & Assigner'),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                           ),
                         ),

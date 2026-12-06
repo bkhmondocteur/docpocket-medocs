@@ -778,122 +778,151 @@ class _DashboardViewState extends State<DashboardView> {
       ),
       body: RefreshIndicator(
         onRefresh: _handleRefresh,
+        color: AppColors.primaryBlue,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Gros boutons d'actions tactiles rapides
-              Row(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1080),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: BigTouchButton(
-                      label: 'Entrée Stock',
-                      subtitle: 'Réception délégué',
-                      icon: Icons.add_box_rounded,
-                      color: AppColors.primaryBlue,
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const StockEntryView()),
-                        ).then((_) => _loadData());
-                      },
-                    ),
+                  // Cartes d'actions rapides modernes (Dégradés Saphir & Émeraude)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: BigTouchButton(
+                          label: 'Entrée Stock',
+                          subtitle: 'Réception délégué',
+                          icon: Icons.add_box_rounded,
+                          color: AppColors.primaryBlue,
+                          gradient: AppColors.entryGradient,
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const StockEntryView()),
+                            ).then((_) => _loadData());
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: BigTouchButton(
+                          label: 'Sortie Stock',
+                          subtitle: 'Délivrance patient',
+                          icon: Icons.output_rounded,
+                          color: AppColors.tealPrimary,
+                          gradient: AppColors.exitGradient,
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const StockExitView()),
+                            ).then((_) => _loadData());
+                          },
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: BigTouchButton(
-                      label: 'Sortie Stock',
-                      subtitle: 'Délivrance FEFO',
-                      icon: Icons.output_rounded,
-                      color: AppColors.primaryDark,
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const StockExitView()),
-                        ).then((_) => _loadData());
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
+                  const SizedBox(height: 14),
 
-              // Bannière interactive d'alertes péremptions (stock > 0)
-              if (_expirySummary.hasAlerts) ...[
-                InkWell(
-                  onTap: () {
-                    ExpiryNotificationsDialog.show(
-                      context,
-                      medicines: _allMedicines,
-                      onDataChanged: _loadData,
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                    decoration: BoxDecoration(
-                      color: _expirySummary.expired.isNotEmpty ? Colors.red.shade50 : Colors.orange.shade50,
+                  // Barre de santé du stock (KPI synthétique pro)
+                  if (_allMedicines.isNotEmpty) ...[
+                    _buildStockHealthStrip(),
+                    const SizedBox(height: 14),
+                  ],
+
+                  // Bannière interactive d'alertes péremptions (stock > 0)
+                  if (_expirySummary.hasAlerts) ...[
+                    InkWell(
+                      onTap: () {
+                        ExpiryNotificationsDialog.show(
+                          context,
+                          medicines: _allMedicines,
+                          onDataChanged: _loadData,
+                        );
+                      },
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: _expirySummary.expired.isNotEmpty ? Colors.red.shade200 : Colors.orange.shade200,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        decoration: BoxDecoration(
+                          color: _expirySummary.expired.isNotEmpty ? AppColors.alertExpiredLight : AppColors.alertWarningLight,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: _expirySummary.expired.isNotEmpty
+                                ? AppColors.alertExpired.withValues(alpha: 0.25)
+                                : AppColors.alertWarning.withValues(alpha: 0.28),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.85),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                _expirySummary.expired.isNotEmpty ? Icons.warning_rounded : Icons.notifications_active_rounded,
+                                color: _expirySummary.expired.isNotEmpty ? AppColors.alertExpired : AppColors.alertWarning,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${_expirySummary.totalCount} alerte${_expirySummary.totalCount > 1 ? "s" : ""} péremption (${_expirySummary.totalBoxesAlerted} boîte${_expirySummary.totalBoxesAlerted > 1 ? "s" : ""})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: _expirySummary.expired.isNotEmpty ? AppColors.alertExpired : const Color(0xFFB45309),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${_expirySummary.expired.length} périmé(s) • ${_expirySummary.within1Month.length} < 1 mois • ${_expirySummary.within3Months.length} < 3 mois',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.slateMedium,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(9),
+                                boxShadow: AppColors.softShadow,
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Gérer',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primaryBlue),
+                                  ),
+                                  SizedBox(width: 3),
+                                  Icon(Icons.arrow_forward_ios_rounded, size: 10, color: AppColors.primaryBlue),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          _expirySummary.expired.isNotEmpty ? Icons.warning_rounded : Icons.notifications_active_rounded,
-                          color: _expirySummary.expired.isNotEmpty ? AppColors.alertExpired : Colors.orange.shade800,
-                          size: 22,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${_expirySummary.totalCount} alerte${_expirySummary.totalCount > 1 ? "s" : ""} de péremption (${_expirySummary.totalBoxesAlerted} boîte${_expirySummary.totalBoxesAlerted > 1 ? "s" : ""})',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: _expirySummary.expired.isNotEmpty ? AppColors.alertExpired : Colors.orange.shade900,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${_expirySummary.expired.length} périmé(s) • ${_expirySummary.within1Month.length} < 1 mois • ${_expirySummary.within3Months.length} < 3 mois',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.grey.shade700,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: _expirySummary.expired.isNotEmpty ? Colors.red.shade200 : Colors.orange.shade200,
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text('Gérer', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.primaryBlue)),
-                              SizedBox(width: 2),
-                              Icon(Icons.arrow_forward_ios_rounded, size: 10, color: AppColors.primaryBlue),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
+                    const SizedBox(height: 14),
+                  ],
 
               // Synthèse & Badges d'alertes cliquables
               SingleChildScrollView(
@@ -1246,18 +1275,107 @@ class _DashboardViewState extends State<DashboardView> {
                   ),
                 )
               else
-                ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _medicines.length,
-                  itemBuilder: (context, index) {
-                    final med = _medicines[index];
-                    return _medicineCard(med);
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth >= 760) {
+                      final cardWidth = (constraints.maxWidth - 14) / 2;
+                      return Wrap(
+                        spacing: 14,
+                        runSpacing: 12,
+                        children: _medicines.map((med) {
+                          return SizedBox(
+                            width: cardWidth,
+                            child: _medicineCard(med, bottomMargin: 0),
+                          );
+                        }).toList(),
+                      );
+                    }
+                    return ListView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: _medicines.length,
+                      itemBuilder: (context, index) {
+                        return _medicineCard(_medicines[index]);
+                      },
+                    );
                   },
                 ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildStockHealthStrip() {
+    final total = (_stats['totalBoxes'] ?? 0);
+    final valid = (_stats['countValid'] ?? 0);
+    final warn = (_stats['countWarning'] ?? 0);
+    final exp = (_stats['countExpired'] ?? 0);
+    final sum = (valid + warn + exp).clamp(1, 999999);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE6ECF5)),
+        boxShadow: AppColors.softShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.insights_rounded, size: 16, color: AppColors.primaryBlue),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Vue globale du cabinet',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.slateDark),
+                ),
+              ),
+              Text(
+                '${_allMedicines.length} réf. • $total boîte${total > 1 ? "s" : ""}',
+                maxLines: 1,
+                softWrap: false,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryBlue),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: SizedBox(
+              height: 7,
+              child: Row(
+                children: [
+                  if (valid > 0)
+                    Expanded(
+                      flex: (valid * 1000 ~/ sum).clamp(1, 1000),
+                      child: Container(color: AppColors.alertValid),
+                    ),
+                  if (warn > 0)
+                    Expanded(
+                      flex: (warn * 1000 ~/ sum).clamp(1, 1000),
+                      child: Container(color: AppColors.alertWarning),
+                    ),
+                  if (exp > 0)
+                    Expanded(
+                      flex: (exp * 1000 ~/ sum).clamp(1, 1000),
+                      child: Container(color: AppColors.alertExpired),
+                    ),
+                  if (valid == 0 && warn == 0 && exp == 0)
+                    Expanded(child: Container(color: AppColors.slateLight)),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1268,268 +1386,339 @@ class _DashboardViewState extends State<DashboardView> {
     required Color color,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? color : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color, width: 1.2),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected ? Colors.white : color,
-            fontWeight: FontWeight.bold,
-            fontSize: 11.5,
+    return Material(
+      color: isSelected ? color : Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isSelected ? color : const Color(0xFFE2E8F0),
+              width: 1,
+            ),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: color.withValues(alpha: 0.25),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+              color: isSelected ? Colors.white : AppColors.slateDark,
+              fontWeight: FontWeight.w700,
+              fontSize: 11.5,
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _medicineCard(Medicine med) {
+  IconData _galenicIcon(String form, String packaging) {
+    final text = '$form $packaging'.toLowerCase();
+    if (text.contains('sirop') || text.contains('flacon') || text.contains('susp') || text.contains('goutte') || text.contains('collyre')) {
+      return Icons.medication_liquid_rounded;
+    }
+    if (text.contains('inject') || text.contains('ampoule') || text.contains('seringue')) {
+      return Icons.vaccines_rounded;
+    }
+    if (text.contains('crème') || text.contains('creme') || text.contains('pommade') || text.contains('tube') || text.contains('gel ')) {
+      return Icons.healing_rounded;
+    }
+    return Icons.medication_rounded;
+  }
+
+  Widget _medicineCard(Medicine med, {double bottomMargin = 11}) {
     final nextBatch = med.nextExpiringBatch;
     final form = med.form.trim();
     final packaging = med.dosage.trim();
+    final isManual = !MedicinesCatalogService.instance.isOfficialMedicineSync(
+      commercialName: med.commercialName,
+      form: med.form,
+      dosage: med.dosage,
+    );
+    final levelColor = med.overallAlertLevel.color;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      elevation: 1.5,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => MedicineDetailView(medicine: med)),
-          ).then((_) => _loadData());
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Ligne 1 : Nom Commercial & Badges Forme / Packaging, et Badge Alerte
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    return Container(
+      margin: EdgeInsets.only(bottom: bottomMargin),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE6ECF5)),
+        boxShadow: AppColors.softShadow,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => MedicineDetailView(medicine: med)),
+              ).then((_) => _loadData());
+            },
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Barre latérale sémantique subtile
+                  Container(width: 4, color: levelColor),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          med.commercialName,
-                          style: const TextStyle(
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.slateDark,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (form.isNotEmpty ||
-                            packaging.isNotEmpty ||
-                            !MedicinesCatalogService.instance.isOfficialMedicineSync(
-                              commercialName: med.commercialName,
-                              form: med.form,
-                              dosage: med.dosage,
-                            )) ...[
-                          const SizedBox(height: 5),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(13, 13, 13, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // En-tête : Médaillon galénique + Nom + Badge Alerte
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (!MedicinesCatalogService.instance.isOfficialMedicineSync(
-                                commercialName: med.commercialName,
-                                form: med.form,
-                                dosage: med.dosage,
-                              ))
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                                  decoration: BoxDecoration(
-                                    color: Colors.amber.shade50,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: Colors.amber.shade400, width: 0.8),
-                                  ),
-                                  child: Text(
-                                    'Ajouté manuellement',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.amber.shade900,
-                                    ),
-                                  ),
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryLight,
+                                  borderRadius: BorderRadius.circular(11),
                                 ),
-                              if (form.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                                  decoration: BoxDecoration(
-                                    color: Colors.blue.shade50,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: Colors.blue.shade200, width: 0.8),
-                                  ),
-                                  child: Text(
-                                    form,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.blue.shade900,
-                                    ),
-                                  ),
+                                child: Icon(
+                                  _galenicIcon(form, packaging),
+                                  size: 20,
+                                  color: AppColors.primaryBlue,
                                 ),
-                              if (packaging.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                                  decoration: BoxDecoration(
-                                    color: Colors.teal.shade50,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: Colors.teal.shade200, width: 0.8),
-                                  ),
-                                  child: Text(
-                                    packaging,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.teal.shade900,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  AlertBadge(level: med.overallAlertLevel),
-                ],
-              ),
-              const SizedBox(height: 10),
-              const Divider(height: 1),
-              const SizedBox(height: 10),
-
-              // Ligne 2 : Date péremption & lot (Expanded) ET Quantité restante (pill)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: nextBatch != null
-                        ? Row(
-                            children: [
-                              Icon(
-                                Icons.event_available_rounded,
-                                size: 16,
-                                color: nextBatch.alertLevel.color,
                               ),
-                              const SizedBox(width: 5),
+                              const SizedBox(width: 10),
                               Expanded(
-                                child: Text(
-                                  'Exp : ${nextBatch.expiryDateFormatted}  (Lot: ${nextBatch.batchNumber})',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: nextBatch.alertLevel.color,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      med.commercialName,
+                                      style: const TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.slateDark,
+                                        letterSpacing: -0.2,
+                                        height: 1.2,
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    if (form.isNotEmpty || packaging.isNotEmpty || isManual) ...[
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 5,
+                                        runSpacing: 4,
+                                        children: [
+                                          if (isManual)
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.alertWarningLight,
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: const Text(
+                                                'Manuel',
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFFB45309),
+                                                ),
+                                              ),
+                                            ),
+                                          if (form.isNotEmpty)
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.primaryLight,
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                form,
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppColors.primaryDark,
+                                                ),
+                                              ),
+                                            ),
+                                          if (packaging.isNotEmpty)
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.tealLight,
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                packaging,
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppColors.tealPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              AlertBadge(level: med.overallAlertLevel, compact: true),
+                            ],
+                          ),
+                          const SizedBox(height: 11),
+                          const Divider(height: 1),
+                          const SizedBox(height: 9),
+
+                          // Ligne péremption & quantité en stock
+                          Row(
+                            children: [
+                              Expanded(
+                                child: nextBatch != null
+                                    ? Row(
+                                        children: [
+                                          Icon(
+                                            Icons.schedule_rounded,
+                                            size: 15,
+                                            color: nextBatch.alertLevel.color,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Expanded(
+                                            child: Text(
+                                              'Exp : ${nextBatch.expiryDateFormatted} • Lot ${nextBatch.batchNumber}',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                                color: nextBatch.alertLevel.color,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    : const Text(
+                                        'Aucun lot actif',
+                                        style: TextStyle(fontSize: 12, color: AppColors.slateMedium),
+                                      ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryLight,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.inventory_2_rounded, size: 13.5, color: AppColors.primaryBlue),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '${med.totalStock} bte${med.totalStock > 1 ? "s" : ""}',
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.primaryDark,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
-                          )
-                        : const Text(
-                            'Aucun lot actif',
-                            style: TextStyle(fontSize: 12, color: AppColors.slateMedium),
                           ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryLight,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.primaryAccent.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.inventory_2_rounded, size: 14, color: AppColors.primaryDark),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${med.totalStock} boîte${med.totalStock > 1 ? "s" : ""}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primaryDark,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
+                          const SizedBox(height: 10),
 
-              // Rangée d'actions rapides : + Boîte identique et + Nouveau lot
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  InkWell(
-                    onTap: () async {
-                      final updated = await AddBoxesDialog.show(context, medicine: med);
-                      if (updated == true) _loadData();
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: Colors.teal.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.teal.shade300, width: 0.9),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.add_circle_outline_rounded, size: 15, color: Colors.teal.shade800),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Boîte identique',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.teal.shade900,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () async {
-                      final updated = await AddBatchDialog.show(context, med);
-                      if (updated == true) _loadData();
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.primaryAccent.withValues(alpha: 0.4), width: 0.9),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.add_rounded, size: 15, color: AppColors.primaryDark),
-                          SizedBox(width: 4),
-                          Text(
-                            'Nouveau lot',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primaryDark,
-                            ),
+                          // Actions rapides épurées (toujours sur 1 seule ligne)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              InkWell(
+                                onTap: () async {
+                                  final updated = await AddBoxesDialog.show(context, medicine: med);
+                                  if (updated == true) _loadData();
+                                },
+                                borderRadius: BorderRadius.circular(8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.tealLight,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.add_circle_outline_rounded, size: 14, color: AppColors.tealPrimary),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        '+ Boîte',
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.tealPrimary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              InkWell(
+                                onTap: () async {
+                                  final updated = await AddBatchDialog.show(context, med);
+                                  if (updated == true) _loadData();
+                                },
+                                borderRadius: BorderRadius.circular(8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primaryLight,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.add_rounded, size: 15, color: AppColors.primaryBlue),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        'Nouveau lot',
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primaryBlue,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -1537,7 +1726,7 @@ class _DashboardViewState extends State<DashboardView> {
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),

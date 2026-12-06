@@ -265,7 +265,7 @@ class _AddBoxesDialogState extends State<AddBoxesDialog> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: _isLoading ? null : () => Navigator.of(context).pop(false),
-                      child: const Text('Annuler'),
+                      child: const Text('Annuler', maxLines: 1, softWrap: false),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -273,7 +273,7 @@ class _AddBoxesDialogState extends State<AddBoxesDialog> {
                     flex: 2,
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.teal.shade700,
+                        backgroundColor: AppColors.tealPrimary,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -288,7 +288,10 @@ class _AddBoxesDialogState extends State<AddBoxesDialog> {
                           : const Icon(Icons.check_circle_rounded, size: 20),
                       label: Text(
                         _isLoading ? 'Mise à jour...' : 'Ajouter (+$_additionalQuantity)',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                       ),
                     ),
                   ),

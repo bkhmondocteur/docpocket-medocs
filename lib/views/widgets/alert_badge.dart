@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/stock_alert_level.dart';
 
-/// Badge visuel sémantique d'alerte médicale (Rouge, Orange, Vert)
+/// Pilule sémantique clinique épurée (sans bordure dure, jamais sur 2 lignes)
 class AlertBadge extends StatelessWidget {
   final StockAlertLevel level;
   final bool compact;
@@ -20,30 +20,35 @@ class AlertBadge extends StatelessWidget {
 
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 8 : 12,
-        vertical: compact ? 4 : 6,
+        horizontal: compact ? 8 : 10,
+        vertical: compact ? 3.5 : 5,
       ),
       decoration: BoxDecoration(
         color: level.backgroundColor,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: level.color.withValues(alpha: 0.4), width: 1.2),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            level.icon,
-            size: compact ? 13 : 16,
-            color: level.color,
+          Container(
+            width: compact ? 6 : 7,
+            height: compact ? 6 : 7,
+            decoration: BoxDecoration(
+              color: level.color,
+              shape: BoxShape.circle,
+            ),
           ),
           const SizedBox(width: 5),
           Text(
             text,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: level.color,
-              fontSize: compact ? 11 : 12.5,
+              fontSize: compact ? 10.5 : 11.5,
               fontWeight: FontWeight.w700,
-              letterSpacing: 0.2,
+              letterSpacing: 0.1,
             ),
           ),
         ],

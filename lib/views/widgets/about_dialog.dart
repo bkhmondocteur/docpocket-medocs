@@ -173,11 +173,12 @@ class _AboutDocPocketDialogState extends State<AboutDocPocketDialog> {
     const version = AppUpdateService.currentVersion;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       child: Container(
-        width: 540,
+        width: 520,
         constraints: const BoxConstraints(maxHeight: 740),
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.all(18),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

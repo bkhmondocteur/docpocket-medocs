@@ -612,96 +612,110 @@ class _MedicineDetailViewState extends State<MedicineDetailView> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Carte Résumé Médicament
-                  Card(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    elevation: 2,
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 780),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Carte Résumé Médicament
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0xFFE6ECF5)),
+                          boxShadow: AppColors.softShadow,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(18),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  '${_medicine.commercialName} ${_medicine.dosage}',
-                                  style: const TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.slateDark,
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${_medicine.commercialName} ${_medicine.dosage}'.trim(),
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.slateDark,
+                                        letterSpacing: -0.3,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  AlertBadge(level: _medicine.overallAlertLevel),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'DCI : ${_medicine.dci.isEmpty ? "-" : _medicine.dci}',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  color: AppColors.primaryBlue,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Divider(height: 24),
+                              _infoRow('Forme galénique', _medicine.form),
+                              _infoRow('Classe thérapeutique', _medicine.therapeuticClass),
+                              _infoRow('Laboratoire fabricant', _medicine.laboratory),
+                              _infoRow('Code GTIN / CIP', _medicine.cipGtin),
+                              const Divider(height: 24),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text(
+                                    'Total en Stock :',
+                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.slateDark),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primaryLight,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      '${_medicine.totalStock} boîte${_medicine.totalStock > 1 ? "s" : ""}',
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.primaryDark,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: _swapToCatalogMedicine,
+                                  icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                                  label: const Text(
+                                    'Permuter vers la base officielle',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.primaryBlue,
+                                    side: BorderSide(color: AppColors.primaryBlue.withValues(alpha: 0.45)),
+                                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                   ),
                                 ),
                               ),
-                              AlertBadge(level: _medicine.overallAlertLevel),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'DCI : ${_medicine.dci}',
-                            style: const TextStyle(
-                              fontSize: 15,
-                              color: AppColors.primaryBlue,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const Divider(height: 24),
-                          _infoRow('Forme galénique', _medicine.form),
-                          _infoRow('Classe thérapeutique', _medicine.therapeuticClass),
-                          _infoRow('Laboratoire fabricant', _medicine.laboratory),
-                          _infoRow('Code GTIN / CIP', _medicine.cipGtin),
-                          const Divider(height: 24),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Total en Stock :',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primaryLight,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  '${_medicine.totalStock} boîte(s)',
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.primaryDark,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton.icon(
-                              onPressed: _swapToCatalogMedicine,
-                              icon: const Icon(Icons.swap_horiz_rounded, size: 19),
-                              label: const Text(
-                                'Permuter vers un médicament de la base',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.primaryBlue,
-                                side: BorderSide(color: AppColors.primaryBlue.withValues(alpha: 0.6)),
-                                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
                   const SizedBox(height: 20),
 
                   // Liste des Lots avec bouton d'ajout de lot
@@ -881,6 +895,8 @@ class _MedicineDetailViewState extends State<MedicineDetailView> {
                       },
                     ),
                 ],
+              ),
+                ),
               ),
             ),
     );

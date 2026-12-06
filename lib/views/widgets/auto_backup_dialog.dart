@@ -48,142 +48,152 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
     final isWeb = !AutoBackupService.instance.isFileSystemSupported;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540, maxHeight: 680),
+        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 680),
         child: Padding(
-          padding: const EdgeInsets.all(22),
+          padding: const EdgeInsets.all(18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // En-tête
+              // En-tête moderne et compact
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
-                      color: AppColors.alertValid.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
+                      color: AppColors.alertValidLight,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(Icons.security_rounded, color: AppColors.alertValid, size: 28),
+                    child: const Icon(Icons.shield_rounded, color: AppColors.alertValid, size: 22),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          widget.isFirstLaunch
-                              ? 'Sécurisation de vos données'
-                              : 'Sauvegardes automatiques (5 max)',
+                          widget.isFirstLaunch ? 'Sécurisation des données' : 'Sauvegardes auto',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.slateDark,
+                            letterSpacing: -0.3,
                           ),
                         ),
                         const SizedBox(height: 2),
                         const Text(
-                          'Rotation automatique : la 6ème écrase la plus ancienne',
-                          style: TextStyle(fontSize: 12, color: AppColors.slateMedium),
+                          '5 versions max • rotation automatique',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: AppColors.slateMedium, fontWeight: FontWeight.w500),
                         ),
                       ],
                     ),
                   ),
+                  if (!widget.isFirstLaunch)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      icon: const Icon(Icons.close_rounded, color: AppColors.slateMedium),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
-              // Explication
+              // Bandeau d'information épuré
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.blue.shade200, width: 0.8),
+                  color: AppColors.primaryLight,
+                  borderRadius: BorderRadius.circular(13),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.info_outline_rounded, size: 20, color: Colors.blue.shade800),
-                    const SizedBox(width: 10),
+                    const Icon(Icons.info_outline_rounded, size: 18, color: AppColors.primaryBlue),
+                    const SizedBox(width: 9),
                     Expanded(
                       child: Text(
                         widget.isFirstLaunch
-                            ? 'Dès maintenant, chaque entrée, sortie ou modification de stock sera automatiquement archivée. '
-                                'Veuillez choisir le dossier où stocker vos 5 dernières sauvegardes.'
-                            : 'DocPocket Medocs sauvegarde automatiquement tout votre stock à chaque opération. '
-                                'Seules les 5 versions les plus récentes sont conservées pour économiser l\'espace.',
-                        style: TextStyle(fontSize: 12.5, color: Colors.blue.shade900, height: 1.3),
+                            ? 'Chaque opération de stock est archivée automatiquement. Choisissez le dossier de sauvegarde pour vos 5 dernières versions.'
+                            : 'Votre stock est archivé automatiquement à chaque opération. Les 5 versions les plus récentes sont conservées.',
+                        style: const TextStyle(fontSize: 12, color: AppColors.primaryDark, height: 1.35),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
 
               // Carte du dossier actuel
-              Card(
-                elevation: 0,
-                color: Colors.grey.shade100,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: Colors.grey.shade300),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: AppColors.slateLight),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.folder_open_rounded, size: 18, color: AppColors.primaryBlue),
-                              SizedBox(width: 8),
-                              Text(
-                                'Dossier de sauvegarde :',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                              ),
-                            ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.folder_rounded, size: 17, color: AppColors.primaryBlue),
+                        const SizedBox(width: 7),
+                        const Expanded(
+                          child: Text(
+                            'Emplacement de sauvegarde',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: AppColors.slateDark),
                           ),
-                          if (!isWeb)
-                            TextButton.icon(
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              onPressed: () async {
-                                final messenger = ScaffoldMessenger.of(context);
-                                final changed = await AutoBackupService.instance.chooseBackupDirectory(context);
-                                if (changed && mounted) {
-                                  _loadBackups();
-                                  messenger.showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Dossier de sauvegarde mis à jour !'),
-                                      backgroundColor: AppColors.alertValid,
-                                    ),
-                                  );
-                                }
-                              },
-                              icon: const Icon(Icons.edit_location_alt_rounded, size: 16),
-                              label: const Text('Modifier', style: TextStyle(fontSize: 12)),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      SelectableText(
-                        currentDir ?? 'Dossier sécurisé de l\'application',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.slateDark,
-                          fontFamily: 'monospace',
                         ),
+                        if (!isWeb)
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              final changed = await AutoBackupService.instance.chooseBackupDirectory(context);
+                              if (changed && mounted) {
+                                _loadBackups();
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Dossier de sauvegarde mis à jour !'),
+                                    backgroundColor: AppColors.alertValid,
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.edit_location_alt_rounded, size: 15),
+                            label: const Text('Modifier', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      currentDir ?? 'Dossier sécurisé de l\'application',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.slateMedium,
+                        fontWeight: FontWeight.w500,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 14),
@@ -193,8 +203,8 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Historique des sauvegardes (${_backups.length}/5)',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppColors.slateDark),
+                    'Historique (${_backups.length}/5)',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.slateDark),
                   ),
                   if (_isLoading)
                     const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
@@ -212,10 +222,10 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.history_rounded, size: 40, color: Colors.grey.shade400),
+                                  Icon(Icons.history_rounded, size: 38, color: Colors.grey.shade400),
                                   const SizedBox(height: 8),
                                   const Text(
-                                    'Aucune sauvegarde créée pour l\'instant.\nElle se déclenchera dès la première action.',
+                                    'Aucune sauvegarde pour l\'instant.\nElle se déclenchera dès la première action.',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(fontSize: 12, color: AppColors.slateMedium),
                                   ),
@@ -226,27 +236,36 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
                         : ListView.separated(
                             shrinkWrap: true,
                             itemCount: _backups.length,
-                            separatorBuilder: (context, index) => const SizedBox(height: 6),
+                            separatorBuilder: (context, index) => const SizedBox(height: 8),
                             itemBuilder: (context, index) {
                               final item = _backups[index];
                               final isLatest = index == 0;
 
                               return Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                 decoration: BoxDecoration(
-                                  color: isLatest ? Colors.green.shade50 : Colors.white,
-                                  borderRadius: BorderRadius.circular(10),
+                                  color: isLatest ? AppColors.alertValidLight : Colors.white,
+                                  borderRadius: BorderRadius.circular(13),
                                   border: Border.all(
-                                    color: isLatest ? Colors.green.shade300 : Colors.grey.shade200,
-                                    width: isLatest ? 1.2 : 1,
+                                    color: isLatest
+                                        ? AppColors.alertValid.withValues(alpha: 0.35)
+                                        : AppColors.slateLight,
                                   ),
                                 ),
                                 child: Row(
                                   children: [
-                                    Icon(
-                                      isLatest ? Icons.check_circle_rounded : Icons.history_rounded,
-                                      color: isLatest ? AppColors.alertValid : AppColors.slateMedium,
-                                      size: 20,
+                                    Container(
+                                      width: 32,
+                                      height: 32,
+                                      decoration: BoxDecoration(
+                                        color: isLatest ? Colors.white : const Color(0xFFF1F5F9),
+                                        borderRadius: BorderRadius.circular(9),
+                                      ),
+                                      child: Icon(
+                                        isLatest ? Icons.check_circle_rounded : Icons.history_rounded,
+                                        color: isLatest ? AppColors.alertValid : AppColors.slateMedium,
+                                        size: 18,
+                                      ),
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
@@ -255,45 +274,72 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
                                         children: [
                                           Row(
                                             children: [
-                                              Text(
-                                                item.formattedDate,
-                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                                              Flexible(
+                                                child: Text(
+                                                  item.formattedDate,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 12.5,
+                                                    color: AppColors.slateDark,
+                                                  ),
+                                                ),
                                               ),
                                               if (isLatest) ...[
                                                 const SizedBox(width: 6),
                                                 Container(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                                   decoration: BoxDecoration(
                                                     color: AppColors.alertValid,
-                                                    borderRadius: BorderRadius.circular(4),
+                                                    borderRadius: BorderRadius.circular(6),
                                                   ),
                                                   child: const Text(
                                                     'RÉCENTE',
+                                                    maxLines: 1,
+                                                    softWrap: false,
                                                     style: TextStyle(
                                                       color: Colors.white,
-                                                      fontSize: 9.5,
-                                                      fontWeight: FontWeight.bold,
+                                                      fontSize: 9,
+                                                      fontWeight: FontWeight.w800,
                                                     ),
                                                   ),
                                                 ),
                                               ],
                                             ],
                                           ),
-                                          const SizedBox(height: 2),
+                                          const SizedBox(height: 3),
                                           Text(
-                                            '${item.filename} • ${item.formattedSize}',
-                                            style: const TextStyle(fontSize: 10.5, color: AppColors.slateMedium),
+                                            '${item.formattedSize} • ${item.filename}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 11, color: AppColors.slateMedium),
                                           ),
                                         ],
                                       ),
                                     ),
-                                    TextButton(
-                                      style: TextButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    const SizedBox(width: 8),
+                                    InkWell(
+                                      onTap: () => _confirmRestore(item),
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(color: AppColors.primaryBlue.withValues(alpha: 0.3)),
+                                        ),
+                                        child: const Text(
+                                          'Restaurer',
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.primaryBlue,
+                                          ),
+                                        ),
                                       ),
-                                      onPressed: () => _confirmRestore(item),
-                                      child: const Text('Restaurer', style: TextStyle(fontSize: 11.5)),
                                     ),
                                   ],
                                 ),
@@ -301,73 +347,82 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
                             },
                           ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
-              // Actions du bas
+              // Actions du bas propres (empilées sur mobile pour éviter TOUTE coupure de mot)
               if (widget.isFirstLaunch)
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          final nav = Navigator.of(context);
-                          await AutoBackupService.instance.setHasPrompted(true);
-                          await AutoBackupService.instance.triggerAutoBackup();
-                          if (mounted) nav.pop();
-                        },
-                        child: const Text('Dossier par défaut', style: TextStyle(fontSize: 12.5)),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryBlue,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
+                      onPressed: () async {
+                        final nav = Navigator.of(context);
+                        final ok = await AutoBackupService.instance.chooseBackupDirectory(context);
+                        if (ok && mounted) {
+                          nav.pop();
+                        }
+                      },
+                      icon: const Icon(Icons.folder_open_rounded, size: 18),
+                      label: const Text('Choisir mon dossier', maxLines: 1, softWrap: false),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryBlue,
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: () async {
-                          final nav = Navigator.of(context);
-                          final ok = await AutoBackupService.instance.chooseBackupDirectory(context);
-                          if (ok && mounted) {
-                            nav.pop();
-                          }
-                        },
-                        icon: const Icon(Icons.folder_open_rounded, size: 18),
-                        label: const Text('Choisir mon dossier', style: TextStyle(fontSize: 12.5)),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
+                      onPressed: () async {
+                        final nav = Navigator.of(context);
+                        await AutoBackupService.instance.setHasPrompted(true);
+                        await AutoBackupService.instance.triggerAutoBackup();
+                        if (mounted) nav.pop();
+                      },
+                      child: const Text('Utiliser le dossier par défaut', maxLines: 1, softWrap: false),
                     ),
                   ],
                 )
               else
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final messenger = ScaffoldMessenger.of(context);
-                          await AutoBackupService.instance.triggerAutoBackup();
-                          await _loadBackups();
-                          if (mounted) {
-                            messenger.showSnackBar(
-                              const SnackBar(
-                                content: Text('Sauvegarde effectuée avec succès !'),
-                                backgroundColor: AppColors.alertValid,
-                              ),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.save_rounded, size: 18),
-                        label: const Text('Sauvegarder maintenant'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    ElevatedButton(
+                    ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryDark,
+                        backgroundColor: AppColors.primaryBlue,
                         foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        await AutoBackupService.instance.triggerAutoBackup();
+                        await _loadBackups();
+                        if (mounted) {
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text('Sauvegarde effectuée avec succès !'),
+                              backgroundColor: AppColors.alertValid,
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.save_rounded, size: 18),
+                      label: const Text('Sauvegarder maintenant', maxLines: 1, softWrap: false),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.slateDark,
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Fermer'),
+                      child: const Text('Fermer', maxLines: 1, softWrap: false),
                     ),
                   ],
                 ),
@@ -386,7 +441,12 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
           children: [
             Icon(Icons.warning_amber_rounded, color: AppColors.alertWarning),
             SizedBox(width: 8),
-            Text('Restaurer la sauvegarde ?'),
+            Expanded(
+              child: Text(
+                'Restaurer la sauvegarde ?',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+            ),
           ],
         ),
         content: Text(

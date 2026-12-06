@@ -137,7 +137,10 @@ class _SecretaryManagementDialogState extends State<SecretaryManagementDialog> {
                           ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                           : const Icon(Icons.key_rounded, size: 18),
                       label: Text(
-                        _isLoading ? 'Génération...' : 'Générer le Code d\'Accès Secrétaire',
+                        _isLoading ? 'Génération...' : 'Générer le Code d\'Accès',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),

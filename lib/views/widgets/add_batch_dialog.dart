@@ -236,15 +236,14 @@ class _AddBatchDialogState extends State<AddBatchDialog> {
                 const SizedBox(height: 8),
 
                 // Raccourcis +1, +2, +5, +10
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     _quickQtyChip('+1 boîte', 1),
-                    const SizedBox(width: 8),
                     _quickQtyChip('+2 boîtes', 2),
-                    const SizedBox(width: 8),
                     _quickQtyChip('+5 boîtes', 5),
-                    const SizedBox(width: 8),
                     _quickQtyChip('+10 boîtes', 10),
                   ],
                 ),
@@ -256,7 +255,7 @@ class _AddBatchDialogState extends State<AddBatchDialog> {
                     Expanded(
                       child: OutlinedButton(
                         onPressed: _isLoading ? null : () => Navigator.of(context).pop(false),
-                        child: const Text('Annuler'),
+                        child: const Text('Annuler', maxLines: 1, softWrap: false),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -279,7 +278,10 @@ class _AddBatchDialogState extends State<AddBatchDialog> {
                             : const Icon(Icons.check_circle_rounded, size: 20),
                         label: Text(
                           _isLoading ? 'Enregistrement...' : 'Valider (+$_quantity)',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                         ),
                       ),
                     ),
