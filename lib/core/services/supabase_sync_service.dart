@@ -103,6 +103,48 @@ class SupabaseSyncService {
     return client.auth.currentUser?.id == user.id ? membership : null;
   }
 
+  Future<Map<String, dynamic>> activateDoctorLicense({
+    required String nom,
+    required String prenom,
+    required String orderNumber,
+    required String license,
+  }) async {
+    if (!license.startsWith('DPM2.')) {
+      throw StateError('Demandez une nouvelle licence signée à l’éditeur.');
+    }
+    final client = await _requireClient();
+    try {
+      final response = await client.functions.invoke('activate-doctor', body: {
+        'nom': nom,
+        'prenom': prenom,
+        'order_number': orderNumber,
+        'license': license,
+      }).timeout(const Duration(seconds: 20));
+      final data = response.data as Map<String, dynamic>;
+      await client.auth.setSession(data['refresh_token'] as String);
+      try {
+        final membership = await activeMembership();
+        if (membership == null ||
+            membership['role'] != 'doctor' ||
+            membership['cabinet_id'] != data['cabinet_id']) {
+          throw StateError('Impossible de vérifier le rattachement du cabinet.');
+        }
+        return membership;
+      } catch (_) {
+        await disconnectAccount();
+        rethrow;
+      }
+    } on FunctionException catch (error) {
+      if (error.status == 403) {
+        throw StateError('Licence invalide, expirée ou associée à une autre identité.');
+      }
+      if (error.status == 409) {
+        throw StateError('Contactez l’éditeur pour rattacher la licence à votre cabinet existant.');
+      }
+      throw StateError('Le service d’activation est temporairement indisponible.');
+    }
+  }
+
   Future<Map<String, dynamic>> connectAccount({
     required String email,
     required String password,

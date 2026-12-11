@@ -25,7 +25,6 @@ import 'widgets/create_custom_medicine_dialog.dart';
 import 'widgets/expiry_notifications_dialog.dart';
 import 'widgets/secretary_management_dialog.dart';
 import 'widgets/cloud_sync_dialog.dart';
-import 'widgets/cabinet_account_dialog.dart';
 import 'welcome_auth_view.dart';
 import '../../core/services/auto_backup_service.dart';
 import '../../core/services/expiry_notification_service.dart';
@@ -352,42 +351,6 @@ class _DashboardViewState extends State<DashboardView> {
             const SizedBox(height: 4),
             Text('Numéro d\'Ordre : ${doc.orderNumber}', style: const TextStyle(color: AppColors.slateMedium, fontSize: 13)),
             Text('Cabinet ID : ${doc.cabinetId}', style: const TextStyle(color: AppColors.slateMedium, fontSize: 13)),
-            const SizedBox(height: 12),
-            const Text('Clé de Licence officielle :', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.blue.shade200),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SelectableText(
-                      doc.licenseKey,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13.5,
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.copy_rounded, color: AppColors.primaryBlue, size: 20),
-                    tooltip: 'Copier la clé',
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: doc.licenseKey));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Clé de licence copiée dans le presse-papiers !')),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
         actions: [
@@ -450,13 +413,19 @@ class _DashboardViewState extends State<DashboardView> {
       } catch (_) {}
       if (!mounted) return;
       if (membership?['role'] != 'doctor' || membership?['cabinet_id'] != cabinetId) {
-        final connected = await CabinetAccountDialog.connect(
-          context,
-          role: 'doctor',
-          cabinetId: cabinetId,
+        final reconnect = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Activer la licence signée'),
+            content: const Text('Reconnectez-vous avec votre nouvelle licence pour synchroniser ce cabinet.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Annuler')),
+              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Se reconnecter')),
+            ],
+          ),
         );
-        if (connected == null || !mounted) return;
-        await sync.syncStock(actionDescription: 'Connexion du médecin');
+        if (reconnect == true && mounted) await _closeCabinetSession();
+        return;
       }
     }
     if (!mounted) return;

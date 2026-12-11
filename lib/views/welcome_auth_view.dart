@@ -46,7 +46,7 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
       _doctorNomController.text = savedDoctor.nom;
       _doctorPrenomController.text = savedDoctor.prenom;
       _doctorOrderController.text = savedDoctor.orderNumber;
-      _doctorKeyController.text = savedDoctor.licenseKey;
+      // La licence signée reste hors du stockage local.
     }
   }
 
@@ -76,14 +76,21 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
         throw Exception('Veuillez renseigner votre Nom, Prénom et Numéro d\'Ordre.');
       }
       if (key.isEmpty) {
-        throw Exception('Veuillez saisir votre clé de licence officielle (DOC-XXXX-YYYY-ZZZZ-WWWW).');
+        throw Exception('Veuillez saisir votre clé de licence officielle (DPM2…).');
       }
 
-      await LicenseService.instance.verifyAndActivateDoctor(
+      final membership = await SupabaseSyncService.instance.activateDoctorLicense(
         nom: nom,
         prenom: prenom,
         orderNumber: order,
-        licenseKey: key,
+        license: key,
+      );
+      await LicenseService.instance.activateAuthorizedDoctor(
+        nom: nom,
+        prenom: prenom,
+        orderNumber: order,
+        cabinetId: membership['cabinet_id'] as String,
+        cloudUserId: membership['user_id'] as String,
       );
 
       // Charger la base locale isolée de CE médecin avant toute synchronisation
@@ -355,10 +362,12 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
             const SizedBox(height: 8),
             TextField(
               controller: _doctorKeyController,
-              textCapitalization: TextCapitalization.characters,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
               decoration: InputDecoration(
                 labelText: 'Clé de Licence officielle *',
-                hintText: 'DOC-XXXX-YYYY-ZZZZ-WWWW',
+                hintText: 'DPM2…',
                 prefixIcon: const Icon(Icons.vpn_key_rounded, size: 20),
                 filled: true,
                 fillColor: Colors.blue.shade50.withValues(alpha: 0.5),

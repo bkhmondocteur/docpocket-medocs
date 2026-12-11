@@ -3,7 +3,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/services/license_service.dart';
 import '../../core/services/supabase_sync_service.dart';
-import 'cabinet_account_dialog.dart';
 
 class SecretaryManagementDialog extends StatefulWidget {
   const SecretaryManagementDialog({super.key});
@@ -20,12 +19,10 @@ class SecretaryManagementDialog extends StatefulWidget {
     } catch (_) {}
     if (!context.mounted) return;
     if (membership?['role'] != 'doctor' || membership?['cabinet_id'] != cabinetId) {
-      final connected = await CabinetAccountDialog.connect(
-        context,
-        role: 'doctor',
-        cabinetId: cabinetId,
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Activez votre licence dans Synchronisation Cloud.')),
       );
-      if (connected == null || !context.mounted) return;
+      return;
     }
     await showDialog<void>(
       context: context,

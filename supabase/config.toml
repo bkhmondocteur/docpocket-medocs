@@ -1,0 +1,4 @@
+project_id = "docpocket-medocs"
+
+[functions.activate-doctor]
+verify_jwt = true

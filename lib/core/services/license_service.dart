@@ -331,6 +331,37 @@ class LicenseService {
     return session;
   }
 
+  Future<void> activateAuthorizedDoctor({
+    required String nom,
+    required String prenom,
+    required String orderNumber,
+    required String cabinetId,
+    required String cloudUserId,
+  }) async {
+    final now = DateTime.now();
+    final profile = DoctorProfile(
+      nom: normalize(nom),
+      prenom: prenom.trim(),
+      orderNumber: orderNumber.trim(),
+      licenseKey: '',
+      cabinetId: cabinetId,
+      activatedAt: now,
+    );
+    final session = CabinetSession(
+      role: UserRole.doctor,
+      cabinetId: cabinetId,
+      displayName: profile.fullName,
+      cloudUserId: cloudUserId,
+      doctor: profile,
+      loggedAt: now,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefKeyDoctorProfile, profile.toJson());
+    await prefs.setString(_prefKeySession, session.toJson());
+    _savedDoctorProfile = profile;
+    _currentSession = session;
+  }
+
   Future<void> activateAuthorizedSecretary({
     required String cloudUserId,
     required String cabinetId,
