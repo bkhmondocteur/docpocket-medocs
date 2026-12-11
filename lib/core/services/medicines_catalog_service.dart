@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'license_service.dart';
 
 /// Filtre d'origine des médicaments (Tous, Base de données officielle, ou Ajoutés manuellement)
 enum MedicineSourceFilter {
@@ -139,10 +140,30 @@ class MedicinesCatalogService {
   MedicinesCatalogService._internal();
 
   static const String _prefKeyCustomMeds = 'docpocket_custom_catalog_medicines_v2';
+  List<CatalogMedicine>? _baseCatalog;
   List<CatalogMedicine>? _catalog;
   final List<CatalogMedicine> _customCatalog = [];
   final Set<String> _officialKeys = {};
+  String? _loadedCabinetScope;
   bool _isLoading = false;
+
+  String get _scopedCustomMedsKey {
+    final scope = LicenseService.instance.scopedStorageId;
+    return '${_prefKeyCustomMeds}_$scope';
+  }
+
+  /// Réinitialise le catalogue personnalisé en mémoire (lors de la déconnexion)
+  void clearMemoryState() {
+    _customCatalog.clear();
+    _loadedCabinetScope = null;
+    _catalog = _baseCatalog != null ? [..._baseCatalog!] : null;
+  }
+
+  /// Recharge les médicaments personnalisés pour le cabinet actif
+  Future<void> reloadForActiveCabinet() async {
+    clearMemoryState();
+    await loadCatalog();
+  }
 
   bool get isLoaded => _catalog != null;
   int get count => _catalog?.length ?? 0;
@@ -173,7 +194,8 @@ class MedicinesCatalogService {
   }
 
   Future<List<CatalogMedicine>> loadCatalog() async {
-    if (_catalog != null) return _catalog!;
+    final scope = LicenseService.instance.scopedStorageId;
+    if (_catalog != null && _loadedCabinetScope == scope) return _catalog!;
     if (_isLoading) {
       while (_isLoading) {
         await Future.delayed(const Duration(milliseconds: 50));
@@ -183,33 +205,38 @@ class MedicinesCatalogService {
 
     _isLoading = true;
     try {
-      // 1. Charger la base officielle tunisienne
-      final jsonString = await rootBundle.loadString('assets/data/medicines_database.json');
-      final list = json.decode(jsonString) as List<dynamic>;
-      final baseCatalog = list.map((item) => CatalogMedicine.fromMap(item as Map<String, dynamic>)).toList();
+      // 1. Charger la base officielle tunisienne (mise en cache mémoire)
+      if (_baseCatalog == null) {
+        final jsonString = await rootBundle.loadString('assets/data/medicines_database.json');
+        final list = json.decode(jsonString) as List<dynamic>;
+        _baseCatalog = list.map((item) => CatalogMedicine.fromMap(item as Map<String, dynamic>)).toList();
 
-      _officialKeys.clear();
-      for (final m in baseCatalog) {
-        _officialKeys.add(_identityKey(m.cleanCommercialName, m.form, m.packaging));
+        _officialKeys.clear();
+        for (final m in _baseCatalog!) {
+          _officialKeys.add(_identityKey(m.cleanCommercialName, m.form, m.packaging));
+        }
       }
 
-      // 2. Charger les médicaments personnalisés ajoutés par le médecin
-      final prefs = await SharedPreferences.getInstance();
-      final customJson = prefs.getString(_prefKeyCustomMeds);
+      // 2. Charger les médicaments personnalisés ajoutés par ce cabinet uniquement
       _customCatalog.clear();
-      if (customJson != null && customJson.isNotEmpty) {
-        try {
-          final customList = json.decode(customJson) as List<dynamic>;
-          for (final item in customList) {
-            _customCatalog.add(CatalogMedicine.fromMap(item as Map<String, dynamic>));
-          }
-        } catch (_) {}
+      if (scope != 'NONE') {
+        final prefs = await SharedPreferences.getInstance();
+        final customJson = prefs.getString(_scopedCustomMedsKey);
+        if (customJson != null && customJson.isNotEmpty) {
+          try {
+            final customList = json.decode(customJson) as List<dynamic>;
+            for (final item in customList) {
+              _customCatalog.add(CatalogMedicine.fromMap(item as Map<String, dynamic>));
+            }
+          } catch (_) {}
+        }
       }
 
+      _loadedCabinetScope = scope;
       // 3. Fusionner (les médicaments personnalisés sont en tête)
-      _catalog = [..._customCatalog, ...baseCatalog];
+      _catalog = [..._customCatalog, ..._baseCatalog!];
     } catch (e) {
-      _catalog = [..._customCatalog];
+      _catalog = [..._customCatalog, ...?_baseCatalog];
     } finally {
       _isLoading = false;
     }
@@ -254,7 +281,7 @@ class MedicinesCatalogService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final jsonList = _customCatalog.map((m) => m.toMap()).toList();
-      await prefs.setString(_prefKeyCustomMeds, json.encode(jsonList));
+      await prefs.setString(_scopedCustomMedsKey, json.encode(jsonList));
     } catch (_) {}
 
     return customMed;
@@ -308,7 +335,7 @@ class MedicinesCatalogService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final jsonList = _customCatalog.map((m) => m.toMap()).toList();
-      await prefs.setString(_prefKeyCustomMeds, json.encode(jsonList));
+      await prefs.setString(_scopedCustomMedsKey, json.encode(jsonList));
     } catch (_) {}
 
     return updated;
@@ -331,7 +358,7 @@ class MedicinesCatalogService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final jsonList = _customCatalog.map((m) => m.toMap()).toList();
-      await prefs.setString(_prefKeyCustomMeds, json.encode(jsonList));
+      await prefs.setString(_scopedCustomMedsKey, json.encode(jsonList));
     } catch (_) {}
   }
 

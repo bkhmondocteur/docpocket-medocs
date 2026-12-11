@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/database_service.dart';
+import 'license_service.dart';
 import 'backup/backup_storage.dart';
 import 'backup/backup_storage_interface.dart';
 
@@ -32,13 +33,33 @@ class AutoBackupService extends ChangeNotifier {
   String? get lastBackupFilename => _lastBackupFilename;
   bool get isBackingUp => _isBackingUp;
 
-  /// Initialise le service et charge la configuration
-  Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    _backupDirectoryPath = prefs.getString(_prefKeyBackupDir);
-    _hasPrompted = prefs.getBool(_prefKeyPrompted) ?? false;
+  String get _scopedBackupDirKey => '${_prefKeyBackupDir}_${LicenseService.instance.scopedStorageId}';
+  String get _scopedPromptedKey => '${_prefKeyPrompted}_${LicenseService.instance.scopedStorageId}';
 
-    // Si aucun dossier n'a été spécifié par l'utilisateur, définir le dossier sécurisé par défaut
+  /// Réinitialise l'état en mémoire lors d'une déconnexion / changement de cabinet
+  void clearMemoryState() {
+    _backupDirectoryPath = null;
+    _hasPrompted = false;
+    _lastBackupTime = null;
+    _lastBackupFilename = null;
+  }
+
+  /// Recharge la configuration de sauvegarde pour le cabinet actif
+  Future<void> reloadForActiveCabinet() async {
+    clearMemoryState();
+    await init();
+  }
+
+  /// Initialise le service et charge la configuration cloisonnée par cabinet
+  Future<void> init() async {
+    final scope = LicenseService.instance.scopedStorageId;
+    if (scope == 'NONE') return;
+
+    final prefs = await SharedPreferences.getInstance();
+    _backupDirectoryPath = prefs.getString(_scopedBackupDirKey);
+    _hasPrompted = prefs.getBool(_scopedPromptedKey) ?? false;
+
+    // Si aucun dossier n'a été spécifié par l'utilisateur, définir le dossier sécurisé du cabinet
     if (_backupDirectoryPath == null || _backupDirectoryPath!.trim().isEmpty) {
       try {
         _backupDirectoryPath = await _storage.getDefaultDirectory();
@@ -50,7 +71,7 @@ class AutoBackupService extends ChangeNotifier {
   Future<void> setHasPrompted(bool value) async {
     _hasPrompted = value;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_prefKeyPrompted, value);
+    await prefs.setBool(_scopedPromptedKey, value);
     notifyListeners();
   }
 
@@ -69,13 +90,20 @@ class AutoBackupService extends ChangeNotifier {
 
     final selected = await _storage.pickDirectory();
     if (selected != null && selected.trim().isNotEmpty) {
-      _backupDirectoryPath = selected.trim();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefKeyBackupDir, _backupDirectoryPath!);
-      await setHasPrompted(true);
+      final directory = selected.trim();
+      if (!await triggerAutoBackup(directory: directory)) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Impossible d’écrire dans ce dossier. Utilisez l’export JSON ou choisissez un autre dossier.')),
+          );
+        }
+        return false;
+      }
 
-      // Exécuter immédiatement une sauvegarde pour initialiser le dossier
-      await triggerAutoBackup();
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString(_scopedBackupDirKey, directory)) return false;
+      _backupDirectoryPath = directory;
+      await setHasPrompted(true);
       notifyListeners();
       return true;
     }
@@ -83,26 +111,32 @@ class AutoBackupService extends ChangeNotifier {
   }
 
   /// Déclenche la sauvegarde automatique avec rotation stricte sur 5 fichiers
-  Future<void> triggerAutoBackup() async {
-    if (_isBackingUp) return;
+  Future<bool> triggerAutoBackup({String? directory}) async {
+    if (_isBackingUp) return false;
+    final session = LicenseService.instance.currentSession;
+    if (session == null || LicenseService.instance.scopedStorageId == 'NONE') {
+      return false;
+    }
     _isBackingUp = true;
 
     try {
-      if (_backupDirectoryPath == null || _backupDirectoryPath!.trim().isEmpty) {
-        _backupDirectoryPath = await _storage.getDefaultDirectory();
-      }
-      final targetDir = _backupDirectoryPath!;
+      final targetDir = directory ??
+          _backupDirectoryPath ??
+          await _storage.getDefaultDirectory();
+      if (directory == null) _backupDirectoryPath = targetDir;
 
       // 1. Générer le snapshot JSON complet
       final content = await DatabaseService.instance.exportBackupJson();
+      if (!identical(session, LicenseService.instance.currentSession)) return false;
 
       // 2. Nom de fichier horodaté précis
       final now = DateTime.now();
-      final dateStr = DateFormat('yyyyMMdd_HHmmss').format(now);
+      final dateStr = DateFormat('yyyyMMdd_HHmmss_SSS').format(now);
       final filename = 'docpocket_backup_$dateStr.json';
 
       // 3. Enregistrer le nouveau fichier
       await _storage.saveBackupFile(targetDir, filename, content);
+      if (!identical(session, LicenseService.instance.currentSession)) return true;
       _lastBackupTime = now;
       _lastBackupFilename = filename;
 
@@ -117,8 +151,10 @@ class AutoBackupService extends ChangeNotifier {
       }
 
       notifyListeners();
+      return true;
     } catch (e) {
       debugPrint('[AutoBackupService] Erreur lors de la sauvegarde automatique : $e');
+      return false;
     } finally {
       _isBackingUp = false;
     }

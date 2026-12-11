@@ -27,58 +27,57 @@ class DatabaseService {
   final Map<String, Medicine> _medicines = {};
   final List<StockMovement> _movements = [];
   final Map<String, DateTime> _deletedMedicines = {};
+  String? _activeCabinetScope;
   bool _initialized = false;
 
+  String get _scopeId => LicenseService.instance.scopedStorageId;
+  String _scopedPrefKey(String base, String scope) => '${base}_$scope';
+  String _scopedMirrorFileName(String scope) => 'docpocket_database_mirror_$scope.json';
+  String _scopedBackupDirName(String scope) => 'DocPocket_Backups_$scope';
+
+  /// Vide l'état en mémoire lors d'une déconnexion ou d'un changement de cabinet
+  void clearMemoryState() {
+    _medicines.clear();
+    _movements.clear();
+    _deletedMedicines.clear();
+    _activeCabinetScope = null;
+    _initialized = false;
+  }
+
+  /// Recharge la base de données isolée du cabinet actif après authentification
+  Future<void> reloadForActiveCabinet() async {
+    clearMemoryState();
+    await init();
+  }
+
   Future<void> init() async {
-    if (_initialized) return;
+    final scope = _scopeId;
+    if (_initialized && _activeCabinetScope == scope) return;
+
+    // Aucun cabinet authentifié : garder la mémoire totalement vierge et isolée
+    if (scope == 'NONE') {
+      _medicines.clear();
+      _movements.clear();
+      _deletedMedicines.clear();
+      _activeCabinetScope = 'NONE';
+      _initialized = true;
+      return;
+    }
 
     final prefs = await SharedPreferences.getInstance();
+    final medsKey = _scopedPrefKey(_prefKeyMedicines, scope);
+    final movesKey = _scopedPrefKey(_prefKeyMovements, scope);
+    final deletedKey = _scopedPrefKey(_prefKeyDeletedMedicines, scope);
 
-    // 1. Lire la clé principale actuelle
-    var savedMeds = prefs.getString(_prefKeyMedicines);
-    var savedMoves = prefs.getString(_prefKeyMovements);
+    // Les anciennes clés globales restent sur le disque pour une récupération explicite.
+    var savedMeds = prefs.getString(medsKey);
+    var savedMoves = prefs.getString(movesKey);
 
-    // 2. Si vide dans SharedPreferences, chercher dans les clés de versions antérieures (migration douce)
-    if (savedMeds == null || savedMeds.isEmpty || savedMeds == '[]') {
-      const legacyMedKeys = [
-        'docpocket_medocs_medicines_v2',
-        'docpocket_medocs_medicines_v1',
-        'docpocket_medocs_medicines',
-        'docpocket_medicines_v1',
-        'docpocket_medicines',
-      ];
-      for (final key in legacyMedKeys) {
-        final legacyData = prefs.getString(key);
-        if (legacyData != null && legacyData.isNotEmpty && legacyData != '[]') {
-          savedMeds = legacyData;
-          debugPrint('[DatabaseService] Récupération et migration du stock depuis l\'ancienne clé : $key');
-          break;
-        }
-      }
-    }
-
-    if (savedMoves == null || savedMoves.isEmpty || savedMoves == '[]') {
-      const legacyMoveKeys = [
-        'docpocket_medocs_movements_v2',
-        'docpocket_medocs_movements_v1',
-        'docpocket_medocs_movements',
-        'docpocket_movements_v1',
-        'docpocket_movements',
-      ];
-      for (final key in legacyMoveKeys) {
-        final legacyData = prefs.getString(key);
-        if (legacyData != null && legacyData.isNotEmpty && legacyData != '[]') {
-          savedMoves = legacyData;
-          break;
-        }
-      }
-    }
-
-    // 3. Si toujours vide sur plateforme mobile/desktop, chercher dans le miroir de persistance disque
+    // Chercher le miroir du cabinet si le stock est vide.
     if ((savedMeds == null || savedMeds.isEmpty || savedMeds == '[]') && !kIsWeb) {
       try {
         final docDir = await getApplicationDocumentsDirectory();
-        final mirrorFile = File(p.join(docDir.path, 'docpocket_database_mirror.json'));
+        final mirrorFile = File(p.join(docDir.path, _scopedMirrorFileName(scope)));
         if (await mirrorFile.exists()) {
           final content = await mirrorFile.readAsString();
           if (content.isNotEmpty) {
@@ -87,7 +86,7 @@ class DatabaseService {
             final mirrorMoves = mirrorData['movements'];
             if (mirrorMeds != null) savedMeds = json.encode(mirrorMeds);
             if (mirrorMoves != null) savedMoves = json.encode(mirrorMoves);
-            debugPrint('[DatabaseService] Récupération automatique du stock depuis le miroir disque.');
+            debugPrint('[DatabaseService] Récupération automatique du stock depuis le miroir disque ($scope).');
           }
         }
       } catch (e) {
@@ -95,11 +94,11 @@ class DatabaseService {
       }
     }
 
-    // 4. Si toujours vide, chercher dans les sauvegardes automatiques rotatives
+    // Chercher une sauvegarde automatique du cabinet si le stock est vide.
     if ((savedMeds == null || savedMeds.isEmpty || savedMeds == '[]') && !kIsWeb) {
       try {
         final docDir = await getApplicationDocumentsDirectory();
-        final backupDir = Directory(p.join(docDir.path, 'DocPocket_Backups'));
+        final backupDir = Directory(p.join(docDir.path, _scopedBackupDirName(scope)));
         if (await backupDir.exists()) {
           final files = backupDir.listSync().whereType<File>().where((f) => f.path.endsWith('.json')).toList();
           if (files.isNotEmpty) {
@@ -111,7 +110,7 @@ class DatabaseService {
             final backupMoves = jsonBackup['movements'];
             if (backupMeds != null) savedMeds = json.encode(backupMeds);
             if (backupMoves != null) savedMoves = json.encode(backupMoves);
-            debugPrint('[DatabaseService] Récupération de secours depuis le fichier backup : ${latestFile.path}');
+            debugPrint('[DatabaseService] Récupération de secours depuis le backup ($scope) : ${latestFile.path}');
           }
         }
       } catch (e) {
@@ -151,7 +150,7 @@ class DatabaseService {
 
     // 7. Désérialisation des suppressions (tombstones)
     _deletedMedicines.clear();
-    final savedDeleted = prefs.getString(_prefKeyDeletedMedicines);
+    final savedDeleted = prefs.getString(deletedKey);
     if (savedDeleted != null && savedDeleted.isNotEmpty) {
       try {
         final decoded = json.decode(savedDeleted) as Map<String, dynamic>;
@@ -169,15 +168,19 @@ class DatabaseService {
     final purgeLimit = DateTime.now().subtract(const Duration(days: 90));
     _deletedMedicines.removeWhere((_, date) => date.isBefore(purgeLimit));
 
-    // Si des données ont été restaurées, synchroniser immédiatement les deux couches de persistance
-    if (_medicines.isNotEmpty) {
-      await _persist();
-    }
-
+    _activeCabinetScope = scope;
     _initialized = true;
+
+    // Si des données ont été restaurées, synchroniser immédiatement les clés cloisonnées
+    if (_medicines.isNotEmpty) {
+      await _persist(triggerCloudSync: false);
+    }
   }
 
   Future<void> _persist({bool triggerCloudSync = true}) async {
+    final scope = _scopeId;
+    if (scope == 'NONE') return;
+
     final prefs = await SharedPreferences.getInstance();
 
     final medsJson = _medicines.values
@@ -186,21 +189,22 @@ class DatabaseService {
               'batches': m.batches.map((b) => b.toMap()).toList(),
             })
         .toList();
-    await prefs.setString(_prefKeyMedicines, json.encode(medsJson));
+    await prefs.setString(_scopedPrefKey(_prefKeyMedicines, scope), json.encode(medsJson));
 
     final movesJson = _movements.map((mov) => mov.toMap()).toList();
-    await prefs.setString(_prefKeyMovements, json.encode(movesJson));
+    await prefs.setString(_scopedPrefKey(_prefKeyMovements, scope), json.encode(movesJson));
 
     final deletedJson = _deletedMedicines.map((k, v) => MapEntry(k, v.toIso8601String()));
-    await prefs.setString(_prefKeyDeletedMedicines, json.encode(deletedJson));
+    await prefs.setString(_scopedPrefKey(_prefKeyDeletedMedicines, scope), json.encode(deletedJson));
 
-    // Couche de redondance : miroir persistant sur disque
+    // Couche de redondance : miroir persistant sur disque cloisonné par cabinet
     if (!kIsWeb) {
       try {
         final docDir = await getApplicationDocumentsDirectory();
-        final mirrorFile = File(p.join(docDir.path, 'docpocket_database_mirror.json'));
+        final mirrorFile = File(p.join(docDir.path, _scopedMirrorFileName(scope)));
         final data = {
           'version': 3,
+          'cabinetId': LicenseService.instance.activeCabinetId,
           'savedAt': DateTime.now().toIso8601String(),
           'medicines': medsJson,
           'movements': movesJson,
@@ -218,15 +222,16 @@ class DatabaseService {
     }
   }
 
-  /// Réinitialise l'ensemble des stocks et mouvements pour repartir à zéro
+  /// Réinitialise l'ensemble des stocks et mouvements du cabinet actif pour repartir à zéro
   Future<void> clearAllStock() async {
+    final scope = _scopeId;
     _medicines.clear();
     _movements.clear();
     await _persist();
-    if (!kIsWeb) {
+    if (!kIsWeb && scope != 'NONE') {
       try {
         final docDir = await getApplicationDocumentsDirectory();
-        final mirrorFile = File(p.join(docDir.path, 'docpocket_database_mirror.json'));
+        final mirrorFile = File(p.join(docDir.path, _scopedMirrorFileName(scope)));
         if (await mirrorFile.exists()) {
           await mirrorFile.delete();
         }

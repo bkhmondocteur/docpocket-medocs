@@ -33,12 +33,17 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
 
   Future<void> _loadBackups() async {
     setState(() => _isLoading = true);
-    final list = await AutoBackupService.instance.getExistingBackups();
-    if (mounted) {
-      setState(() {
-        _backups = list;
-        _isLoading = false;
-      });
+    try {
+      final list = await AutoBackupService.instance.getExistingBackups();
+      if (mounted) setState(() => _backups = list);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Dossier de sauvegarde inaccessible.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -379,8 +384,17 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
                       ),
                       onPressed: () async {
                         final nav = Navigator.of(context);
-                        await AutoBackupService.instance.setHasPrompted(true);
-                        await AutoBackupService.instance.triggerAutoBackup();
+                        final messenger = ScaffoldMessenger.of(context);
+                        final service = AutoBackupService.instance;
+                        final saved = await service.triggerAutoBackup();
+                        if (!mounted) return;
+                        if (!saved) {
+                          messenger.showSnackBar(
+                            const SnackBar(content: Text('Impossible de sauvegarder dans le dossier par défaut.')),
+                          );
+                          return;
+                        }
+                        await service.setHasPrompted(true);
                         if (mounted) nav.pop();
                       },
                       child: const Text('Utiliser le dossier par défaut', maxLines: 1, softWrap: false),
@@ -400,13 +414,16 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
                       ),
                       onPressed: () async {
                         final messenger = ScaffoldMessenger.of(context);
-                        await AutoBackupService.instance.triggerAutoBackup();
-                        await _loadBackups();
+                        final saved = await AutoBackupService.instance.triggerAutoBackup();
+                        if (!mounted) return;
+                        if (saved) await _loadBackups();
                         if (mounted) {
                           messenger.showSnackBar(
-                            const SnackBar(
-                              content: Text('Sauvegarde effectuée avec succès !'),
-                              backgroundColor: AppColors.alertValid,
+                            SnackBar(
+                              content: Text(saved
+                                  ? 'Sauvegarde enregistrée.'
+                                  : 'Sauvegarde non enregistrée. Réessayez ou utilisez l’export JSON.'),
+                              backgroundColor: saved ? AppColors.alertValid : AppColors.alertExpired,
                             ),
                           );
                         }

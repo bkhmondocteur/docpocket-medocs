@@ -1,8 +1,18 @@
 import 'package:flutter/material.dart';
 import '../core/constants/app_colors.dart';
+import '../core/database/database_service.dart';
+import '../core/services/auto_backup_service.dart';
 import '../core/services/license_service.dart';
+import '../core/services/medicines_catalog_service.dart';
 import '../core/services/supabase_sync_service.dart';
 import 'dashboard_view.dart';
+
+/// Recharge toutes les données locales isolées du cabinet qui vient de s'authentifier
+Future<void> _reloadIsolatedCabinetData() async {
+  await DatabaseService.instance.reloadForActiveCabinet();
+  await MedicinesCatalogService.instance.reloadForActiveCabinet();
+  await AutoBackupService.instance.reloadForActiveCabinet();
+}
 
 /// Écran d'accueil et d'authentification par rôle (Médecin ou Secrétaire)
 class WelcomeAuthView extends StatefulWidget {
@@ -81,6 +91,9 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
         licenseKey: key,
       );
 
+      // Charger la base locale isolée de CE médecin avant toute synchronisation
+      await _reloadIsolatedCabinetData();
+
       // Synchroniser immédiatement avec Supabase Cloud
       await SupabaseSyncService.instance.syncStock(actionDescription: 'Activation Médecin');
 
@@ -134,6 +147,9 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
       if (session == null) {
         throw Exception('Code d\'accès introuvable ou révoqué par le médecin.');
       }
+
+      // Charger la base locale isolée du cabinet de ce médecin avant toute synchronisation
+      await _reloadIsolatedCabinetData();
 
       // Synchroniser le stock du cabinet depuis Supabase
       await SupabaseSyncService.instance.syncStock(actionDescription: 'Connexion Secrétaire : $name');

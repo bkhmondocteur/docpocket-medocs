@@ -27,7 +27,18 @@ class LicenseService {
   String get activeCabinetId => _currentSession?.cabinetId ?? 'CAB_DEFAULT';
   String get userDisplayName => _currentSession?.displayName ?? 'Utilisateur';
   DoctorProfile? get doctorProfile => _savedDoctorProfile;
-  List<SecretaryDelegation> get delegations => List.unmodifiable(_delegations);
+  List<SecretaryDelegation> get delegations =>
+      List.unmodifiable(_delegations.where((d) => d.cabinetId == activeCabinetId));
+
+  /// Identifiant sûr pour cloisonner le stockage local (SharedPreferences et fichiers disque)
+  String get scopedStorageId {
+    if (!isAuthenticated) return 'NONE';
+    final cab = activeCabinetId.trim();
+    if (cab.isEmpty || cab == 'CAB_DEFAULT' || cab == 'CAB_DELEGATED') {
+      return 'NONE';
+    }
+    return cab.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+  }
 
   /// Initialise le service et restaure la session active
   Future<void> init() async {
@@ -272,23 +283,27 @@ class LicenseService {
     final cleanCode = accessCode.trim().toUpperCase();
     final cleanName = normalize(secretaryName);
 
-    // 1. Chercher dans les délégations locales
+    // 1. Chercher dans les délégations locales (en priorité pour le cabinet vérifié)
     SecretaryDelegation? found;
     for (final del in _delegations) {
       if (del.accessCode == cleanCode && del.isActive) {
-        found = del;
-        break;
+        if (cabinetId == null || del.cabinetId == cabinetId) {
+          found = del;
+          break;
+        }
       }
     }
 
-    // 2. Si pas trouvé localement (par exemple sur un autre appareil / PWA), extraire ou valider
-    final resolvedCabinetId = cabinetId ?? found?.cabinetId ?? _savedDoctorProfile?.cabinetId;
+    // 2. Exiger un cabinet explicitement lié à ce code (distant Supabase ou délégation locale exacte)
+    final resolvedCabinetId = cabinetId ?? found?.cabinetId;
     if (resolvedCabinetId == null || resolvedCabinetId.isEmpty) {
       debugPrint('[LicenseService] Aucun cabinet associé à ce code de délégation.');
       return null;
     }
 
-    final docName = _savedDoctorProfile?.fullName ?? 'Dr. Titulaire';
+    final docName = (_savedDoctorProfile != null && _savedDoctorProfile!.cabinetId == resolvedCabinetId)
+        ? _savedDoctorProfile!.fullName
+        : 'Dr. Titulaire';
 
     final delegation = found ??
         SecretaryDelegation(
@@ -349,6 +364,7 @@ class LicenseService {
   }
 
   /// Déconnexion de la session courante (pour changer de rôle ou de médecin)
+  /// Les données en mémoire (stock, catalogue, sauvegardes) sont vidées par l'écran de déconnexion.
   Future<void> logout() async {
     _currentSession = null;
     final prefs = await SharedPreferences.getInstance();

@@ -10,8 +10,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   try {
-    await DatabaseService.instance.init();
     await LicenseService.instance.init();
+    await DatabaseService.instance.init();
     await SupabaseSyncService.instance.init();
 
     // Synchronisation initiale au démarrage si le cabinet est activé

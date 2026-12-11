@@ -1,11 +1,16 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../license_service.dart';
 import 'backup_storage_interface.dart';
 
 BackupStorage getBackupStorage() => BackupStorageWeb();
 
 class BackupStorageWeb implements BackupStorage {
   static const String _webBackupsKey = 'docpocket_web_backups_metadata';
+
+  String get _scope => LicenseService.instance.scopedStorageId;
+  String _metaKey(String scope) => '${_webBackupsKey}_$scope';
+  String _contentKey(String scope, String filename) => 'web_backup_content_${scope}_$filename';
 
   @override
   bool get isFileSystemSupported => false;
@@ -18,8 +23,9 @@ class BackupStorageWeb implements BackupStorage {
 
   @override
   Future<void> saveBackupFile(String dirPath, String filename, String content) async {
-    final prefs = await SharedPreferences.getInstance();
+    final scope = _scope;
     final existing = await listBackupFiles(dirPath);
+    final prefs = await SharedPreferences.getInstance();
 
     final rawList = <Map<String, dynamic>>[];
     rawList.add({
@@ -28,7 +34,8 @@ class BackupStorageWeb implements BackupStorage {
       'date': DateTime.now().toIso8601String(),
       'size': utf8.encode(content).length,
     });
-    await prefs.setString('web_backup_content_$filename', content);
+    final contentKey = _contentKey(scope, filename);
+    final metaKey = _metaKey(scope);
 
     for (final b in existing) {
       rawList.add({
@@ -39,22 +46,30 @@ class BackupStorageWeb implements BackupStorage {
       });
     }
 
-    // Garder strictement 5 sauvegardes maximum (la 6ème est supprimée)
-    if (rawList.length > 5) {
-      for (int i = 5; i < rawList.length; i++) {
-        final oldFile = rawList[i]['filename'] as String;
-        await prefs.remove('web_backup_content_$oldFile');
-      }
-      rawList.removeRange(5, rawList.length);
+    if (!await prefs.setString(contentKey, content)) {
+      throw StateError('Le navigateur a refusé le contenu de la sauvegarde.');
     }
 
-    await prefs.setString(_webBackupsKey, json.encode(rawList));
+    final saved = rawList.take(5).toList();
+    try {
+      if (!await prefs.setString(metaKey, json.encode(saved))) {
+        throw StateError('Le navigateur a refusé l’index des sauvegardes.');
+      }
+    } catch (_) {
+      await prefs.remove(contentKey);
+      rethrow;
+    }
+
+    for (final backup in rawList.skip(5)) {
+      await prefs.remove(_contentKey(scope, backup['filename'] as String));
+    }
   }
 
   @override
   Future<List<BackupFileInfo>> listBackupFiles(String dirPath) async {
+    final metaKey = _metaKey(_scope);
     final prefs = await SharedPreferences.getInstance();
-    final jsonStr = prefs.getString(_webBackupsKey);
+    final jsonStr = prefs.getString(metaKey);
     if (jsonStr == null || jsonStr.isEmpty) return [];
 
     try {
@@ -78,9 +93,10 @@ class BackupStorageWeb implements BackupStorage {
 
   @override
   Future<void> deleteBackupFile(String filePath) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('web_backup_content_$filePath');
+    final scope = _scope;
     final files = await listBackupFiles('');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_contentKey(scope, filePath));
     files.removeWhere((f) => f.path == filePath || f.filename == filePath);
     final meta = files.map((f) => {
       'path': f.path,
@@ -88,12 +104,13 @@ class BackupStorageWeb implements BackupStorage {
       'date': f.date.toIso8601String(),
       'size': f.sizeBytes,
     }).toList();
-    await prefs.setString(_webBackupsKey, json.encode(meta));
+    await prefs.setString(_metaKey(scope), json.encode(meta));
   }
 
   @override
   Future<String> readBackupFile(String filePath) async {
+    final contentKey = _contentKey(_scope, filePath);
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('web_backup_content_$filePath') ?? '';
+    return prefs.getString(contentKey) ?? '';
   }
 }

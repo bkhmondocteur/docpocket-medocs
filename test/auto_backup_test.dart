@@ -1,4 +1,10 @@
+import 'dart:io';
+
+import 'package:docpocket_medocs/core/services/auto_backup_service.dart';
+import 'package:docpocket_medocs/core/services/license_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:docpocket_medocs/core/services/backup/backup_storage_interface.dart';
 
 class MockBackupStorage implements BackupStorage {
@@ -48,6 +54,44 @@ class MockBackupStorage implements BackupStorage {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('Un dossier inaccessible ne signale pas une sauvegarde réussie', () async {
+    final directory = await Directory.systemTemp.createTemp('docpocket_backup_');
+    addTearDown(directory.delete);
+    SharedPreferences.setMockInitialValues({});
+
+    final licenses = LicenseService.instance;
+    const name = 'CABINET FICTIF';
+    const firstName = 'Test';
+    const orderNumber = '12345';
+    await licenses.verifyAndActivateDoctor(
+      nom: name,
+      prenom: firstName,
+      orderNumber: orderNumber,
+      licenseKey: LicenseService.generateLicenseKey(
+        nom: name,
+        prenom: firstName,
+        orderNumber: orderNumber,
+      ),
+    );
+    addTearDown(licenses.logout);
+
+    final service = AutoBackupService.instance;
+    service.clearMemoryState();
+    final blockedPath = await File(p.join(directory.path, 'blocked')).create();
+    addTearDown(blockedPath.delete);
+    expect(await service.triggerAutoBackup(directory: blockedPath.path), isFalse);
+    expect(service.lastBackupFilename, isNull);
+
+    expect(await service.triggerAutoBackup(directory: directory.path), isTrue);
+    final backup = File(p.join(directory.path, service.lastBackupFilename!));
+    addTearDown(backup.delete);
+    expect(await backup.exists(), isTrue);
+    expect(await backup.readAsString(), contains('"medicines"'));
+  });
+
+
   test('Rotation stricte à 5 sauvegardes maximum (la 6ème écrase la plus ancienne)', () async {
     final storage = MockBackupStorage();
     const maxBackups = 5;

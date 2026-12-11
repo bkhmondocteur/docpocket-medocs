@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
@@ -207,36 +208,32 @@ class _DashboardViewState extends State<DashboardView> {
   }
 
   Future<void> _exportBackupJson() async {
-    final jsonStr = await DatabaseService.instance.exportBackupJson();
-    if (!mounted) return;
+    try {
+      final jsonStr = await DatabaseService.instance.exportBackupJson();
+      if (!mounted) return;
+      final date = DateTime.now().toIso8601String().replaceAll(':', '-');
+      final filename = 'docpocket_export_$date.json';
+      final savedFile = await FilePicker.saveFile(
+        fileName: filename,
+        bytes: Uint8List.fromList(utf8.encode(jsonStr)),
+        mimeType: 'application/json',
+        dialogTitle: 'Enregistrer la sauvegarde DocPocket',
+      );
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Sauvegarde JSON générée'),
-        content: SizedBox(
-          width: 500,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Voici le contenu de votre sauvegarde (données locales sécurisées) :'),
-              const SizedBox(height: 10),
-              Container(
-                height: 200,
-                padding: const EdgeInsets.all(8),
-                color: Colors.grey.shade100,
-                child: SingleChildScrollView(
-                  child: SelectableText(jsonStr, style: const TextStyle(fontSize: 11, fontFamily: 'monospace')),
-                ),
-              ),
-            ],
-          ),
+      if (!mounted || (!kIsWeb && savedFile == null)) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(kIsWeb
+              ? 'Téléchargement demandé. Vérifiez les téléchargements : $filename'
+              : 'Fichier enregistré : $filename'),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Fermer')),
-        ],
-      ),
-    );
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Impossible d’enregistrer le fichier JSON.')),
+      );
+    }
   }
 
   Future<void> _importBackupJson() async {
@@ -408,7 +405,13 @@ class _DashboardViewState extends State<DashboardView> {
     );
 
     if (confirm == true && mounted) {
+      await SupabaseSyncService.instance.finishSyncBeforeLogout();
       await LicenseService.instance.logout();
+      // Vider toute donnée du cabinet en mémoire pour qu'aucun autre médecin n'y accède
+      DatabaseService.instance.clearMemoryState();
+      MedicinesCatalogService.instance.clearMemoryState();
+      AutoBackupService.instance.clearMemoryState();
+      SupabaseSyncService.instance.resetSyncState();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const WelcomeAuthView()),

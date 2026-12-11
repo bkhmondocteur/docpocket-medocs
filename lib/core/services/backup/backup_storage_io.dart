@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import '../license_service.dart';
 import 'backup_storage_interface.dart';
 
 BackupStorage getBackupStorage() => BackupStorageIo();
@@ -25,18 +26,11 @@ class BackupStorageIo implements BackupStorage {
 
   @override
   Future<String> getDefaultDirectory() async {
-    try {
-      final appDocDir = await getApplicationDocumentsDirectory();
-      final backupDir = Directory(p.join(appDocDir.path, 'DocPocket_Backups'));
-      if (!await backupDir.exists()) {
-        await backupDir.create(recursive: true);
-      }
-      return backupDir.path;
-    } catch (_) {
-      // Fallback au dossier temporaire si inaccessible
-      final temp = await getTemporaryDirectory();
-      return temp.path;
-    }
+    final appDocDir = await getApplicationDocumentsDirectory();
+    final scope = LicenseService.instance.scopedStorageId;
+    final backupDir = Directory(p.join(appDocDir.path, 'DocPocket_Backups_$scope'));
+    await backupDir.create(recursive: true);
+    return backupDir.path;
   }
 
   @override

@@ -86,6 +86,8 @@ class SupabaseSyncService {
   }
 
   Timer? _autoSyncTimer;
+  Future<bool>? _pendingStockSync;
+  bool _sessionClosing = false;
 
   /// Lance la synchronisation périodique automatique en arrière-plan (toutes les 15 secondes)
   void startAutoSyncTimer() {
@@ -112,12 +114,43 @@ class SupabaseSyncService {
     _syncStatusController.add(newStatus);
   }
 
+  /// Attend la fin de la synchronisation avant de vider le stock en mémoire.
+  Future<void> finishSyncBeforeLogout() async {
+    _sessionClosing = true;
+    await _pendingStockSync;
+  }
+
+  /// Réinitialise la synchronisation après fermeture de la session.
+  void resetSyncState() {
+    _sessionClosing = false;
+    _setStatus(SyncStatus.idle, 'En attente de connexion');
+    _lastSyncTime = null;
+  }
+
   /// Synchronise le stock du cabinet :
   /// 1. Télécharge et fusionne les dernières modifications distantes
   /// 2. Pousse l'état unifié local vers Supabase
   Future<bool> syncStock({String? actionDescription}) async {
+    if (_sessionClosing) return false;
+    final pending = _pendingStockSync;
+    if (pending != null) return pending;
+
+    final sync = _syncStock(actionDescription: actionDescription);
+    _pendingStockSync = sync;
+    try {
+      return await sync;
+    } finally {
+      _pendingStockSync = null;
+    }
+  }
+
+  Future<bool> _syncStock({String? actionDescription}) async {
     if (!isConfigured) {
       _setStatus(SyncStatus.idle, 'Supabase non configuré');
+      return false;
+    }
+    if (!LicenseService.instance.isAuthenticated) {
+      _setStatus(SyncStatus.idle, 'Session non authentifiée');
       return false;
     }
 
@@ -167,24 +200,29 @@ class SupabaseSyncService {
         },
       ).timeout(const Duration(seconds: 10));
 
-      if (remoteResponse.statusCode == 200) {
-        final List<dynamic> data = json.decode(remoteResponse.body) as List<dynamic>;
-        if (data.isNotEmpty) {
-          final row = data.first as Map<String, dynamic>;
-          final remoteStockJson = row['stock_json'] as String? ?? '';
-          final remoteAction = row['last_action'] as String? ?? '';
+      if (_sessionClosing) return false;
+      if (remoteResponse.statusCode != 200) {
+        _setStatus(SyncStatus.offline, 'Stock distant indisponible (stock sauvegardé localement)');
+        return false;
+      }
+      final List<dynamic> data = json.decode(remoteResponse.body) as List<dynamic>;
+      if (data.isNotEmpty) {
+        final row = data.first as Map<String, dynamic>;
+        final remoteStockJson = row['stock_json'] as String? ?? '';
+        final remoteAction = row['last_action'] as String? ?? '';
 
-          if (remoteStockJson.isNotEmpty) {
-            await DatabaseService.instance.mergeRemoteStockJson(
-              remoteStockJson,
-              remoteAction: remoteAction,
-            );
-          }
+        if (remoteStockJson.isNotEmpty) {
+          await DatabaseService.instance.mergeRemoteStockJson(
+            remoteStockJson,
+            remoteAction: remoteAction,
+          );
         }
       }
 
       // 2. Envoyer le stock local unifié vers Supabase
+      if (_sessionClosing) return false;
       final localJson = await DatabaseService.instance.exportBackupJson();
+      if (_sessionClosing) return false;
       final upsertUrl = Uri.parse('$_supabaseUrl/rest/v1/cabinet_stock');
       final payload = {
         'cabinet_id': cabinetId,
@@ -314,15 +352,11 @@ CREATE TABLE IF NOT EXISTS public.cabinet_delegations (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 3. Activation de Row Level Security (RLS) permissive pour l'API anonyme du cabinet
+-- 3. Fermer les accès API tant que les autorisations par cabinet ne sont pas déployées.
 ALTER TABLE public.cabinet_stock ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cabinet_delegations ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "Acces stock cabinet anonyme" ON public.cabinet_stock
-    FOR ALL USING (true) WITH CHECK (true);
-
-CREATE POLICY "Acces delegations cabinet anonyme" ON public.cabinet_delegations
-    FOR ALL USING (true) WITH CHECK (true);
+REVOKE ALL PRIVILEGES ON TABLE public.cabinet_stock, public.cabinet_delegations
+    FROM PUBLIC, anon, authenticated;
 
 -- Index pour des recherches ultra-rapides du code secrétaire et du cabinet
 CREATE INDEX IF NOT EXISTS idx_cabinet_delegations_code ON public.cabinet_delegations(access_code);
