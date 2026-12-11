@@ -6,6 +6,7 @@ import '../core/services/license_service.dart';
 import '../core/services/medicines_catalog_service.dart';
 import '../core/services/supabase_sync_service.dart';
 import 'dashboard_view.dart';
+import 'widgets/cabinet_account_dialog.dart';
 
 /// Recharge toutes les données locales isolées du cabinet qui vient de s'authentifier
 Future<void> _reloadIsolatedCabinetData() async {
@@ -30,10 +31,6 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
   final _doctorPrenomController = TextEditingController();
   final _doctorOrderController = TextEditingController();
   final _doctorKeyController = TextEditingController();
-
-  // Contrôleurs Secrétaire
-  final _secNameController = TextEditingController();
-  final _secCodeController = TextEditingController();
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -60,8 +57,6 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
     _doctorPrenomController.dispose();
     _doctorOrderController.dispose();
     _doctorKeyController.dispose();
-    _secNameController.dispose();
-    _secCodeController.dispose();
     super.dispose();
   }
 
@@ -116,52 +111,24 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
       _isLoading = true;
       _errorMessage = null;
     });
-
     try {
-      final name = _secNameController.text.trim();
-      final code = _secCodeController.text.trim().toUpperCase();
-
-      if (name.isEmpty) {
-        throw Exception('Veuillez introduire votre Nom et Prénom.');
-      }
-      if (code.isEmpty) {
-        throw Exception('Veuillez introduire le Code d\'Accès fourni par le Médecin.');
-      }
-
-      // 1. Tenter d'abord la validation locale ou distante Supabase
-      String? remoteCabinetId;
-      try {
-        final remoteDel = await SupabaseSyncService.instance.findRemoteDelegation(code);
-        if (remoteDel != null) {
-          remoteCabinetId = (remoteDel['cabinet_id'] ?? remoteDel['cabinetId']) as String?;
-          debugPrint('[WelcomeAuth] Délégation distante validée pour le cabinet : $remoteCabinetId');
-        }
-      } catch (_) {}
-
-      final session = await LicenseService.instance.activateSecretary(
-        secretaryName: name,
-        accessCode: code,
-        cabinetId: remoteCabinetId,
+      final membership = await CabinetAccountDialog.connect(context, role: 'secretary');
+      if (membership == null || !mounted) return;
+      await LicenseService.instance.activateAuthorizedSecretary(
+        cloudUserId: membership['user_id'] as String,
+        cabinetId: membership['cabinet_id'] as String,
+        displayName: membership['display_name'] as String,
       );
-
-      if (session == null) {
-        throw Exception('Code d\'accès introuvable ou révoqué par le médecin.');
-      }
-
-      // Charger la base locale isolée du cabinet de ce médecin avant toute synchronisation
       await _reloadIsolatedCabinetData();
-
-      // Synchroniser le stock du cabinet depuis Supabase
-      await SupabaseSyncService.instance.syncStock(actionDescription: 'Connexion Secrétaire : $name');
-
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const DashboardView()),
+      );
+    } catch (_) {
+      await LicenseService.instance.logout();
+      await SupabaseSyncService.instance.disconnectAccount();
       if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const DashboardView()),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _errorMessage = e.toString().replaceAll('Exception: ', ''));
+        setState(() => _errorMessage = 'Impossible d’ouvrir la session secrétaire.');
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -426,70 +393,20 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
   Widget _buildSecretaryCard() {
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: Colors.grey.shade200),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Gestion déléguée du stock cabinet',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: AppColors.slateDark),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Introduisez votre nom et le code d\'accès que le médecin vous a généré depuis son application.',
-              style: TextStyle(fontSize: 12.5, color: AppColors.slateMedium),
+              'Le médecin autorise votre compte DocPocket avec votre adresse e-mail.',
+              style: TextStyle(fontSize: 13, color: AppColors.slateMedium),
             ),
             const SizedBox(height: 16),
-
-            TextField(
-              controller: _secNameController,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(
-                labelText: 'Votre Nom et Prénom *',
-                hintText: 'Ex: Sonia Ben Ali',
-                prefixIcon: const Icon(Icons.person_rounded, size: 20),
-                filled: true,
-                fillColor: Colors.grey.shade50,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _secCodeController,
-              textCapitalization: TextCapitalization.characters,
-              decoration: InputDecoration(
-                labelText: 'Code d\'accès fourni par le Médecin *',
-                hintText: 'Ex: SEC-4891-2048',
-                prefixIcon: const Icon(Icons.key_rounded, size: 20),
-                filled: true,
-                fillColor: Colors.grey.shade50,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-
-            const Spacer(),
             ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
               onPressed: _isLoading ? null : _handleSecretarySubmit,
-              icon: _isLoading
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Icon(Icons.login_rounded),
-              label: Text(
-                _isLoading ? 'Vérification...' : 'Valider et Accéder au Stock',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
-              ),
+              icon: const Icon(Icons.login_rounded),
+              label: const Text('Connexion secrétaire'),
             ),
           ],
         ),

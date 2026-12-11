@@ -331,6 +331,23 @@ class LicenseService {
     return session;
   }
 
+  Future<void> activateAuthorizedSecretary({
+    required String cloudUserId,
+    required String cabinetId,
+    required String displayName,
+  }) async {
+    final session = CabinetSession(
+      role: UserRole.secretary,
+      cabinetId: cabinetId,
+      displayName: displayName,
+      cloudUserId: cloudUserId,
+      loggedAt: DateTime.now(),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefKeySession, session.toJson());
+    _currentSession = session;
+  }
+
   /// Révoque une délégation secrétaire
   Future<void> revokeDelegation(String delegationId) async {
     final index = _delegations.indexWhere((d) => d.id == delegationId);

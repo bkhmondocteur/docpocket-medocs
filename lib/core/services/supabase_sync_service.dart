@@ -1,12 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
-import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../database/database_service.dart';
 import 'license_service.dart';
-import '../../models/cabinet_auth.dart';
 
 enum SyncStatus {
   idle,
@@ -67,22 +63,107 @@ class SupabaseSyncService {
       await prefs.setBool(_prefKeyAutoSync, true);
     } catch (_) {}
 
-    // Tentative d'initialisation du SDK Supabase si non déjà fait
     try {
-      if (isConfigured && !kIsWeb) {
-        await Supabase.initialize(
-          url: _supabaseUrl,
-          // ignore: deprecated_member_use
-          anonKey: _supabaseAnonKey,
-          debug: kDebugMode,
-        );
-      }
-    } catch (e) {
-      debugPrint('[SupabaseSyncService] Initialisation SDK locale (utilise REST fallback) : $e');
+      final supabase = await Supabase.initialize(
+        url: _supabaseUrl,
+        publishableKey: _supabaseAnonKey,
+      );
+      _client = supabase.client;
+    } catch (_) {
+      // Le stock local du médecin reste accessible si le SDK ne démarre pas.
     }
 
     _isInitialized = true;
     startAutoSyncTimer();
+  }
+
+  SupabaseClient? _client;
+  final _secretaryAccessLost = StreamController<void>.broadcast();
+  Stream<void> get onSecretaryAccessLost => _secretaryAccessLost.stream;
+
+  Future<SupabaseClient> _requireClient() async {
+    await init();
+    final client = _client;
+    if (client == null) {
+      throw StateError('Connexion à Supabase indisponible.');
+    }
+    return client;
+  }
+
+  Future<Map<String, dynamic>?> activeMembership() async {
+    final client = await _requireClient();
+    final user = client.auth.currentUser;
+    if (user == null) return null;
+    final membership = await client
+        .from('cabinet_memberships')
+        .select('user_id, cabinet_id, role, display_name')
+        .eq('user_id', user.id)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 10));
+    return client.auth.currentUser?.id == user.id ? membership : null;
+  }
+
+  Future<Map<String, dynamic>> connectAccount({
+    required String email,
+    required String password,
+    required String role,
+    String? cabinetId,
+  }) async {
+    final client = await _requireClient();
+    await client.auth.signInWithPassword(email: email.trim(), password: password)
+        .timeout(const Duration(seconds: 15));
+    try {
+      final membership = await activeMembership();
+      if (membership == null ||
+          membership['role'] != role ||
+          (cabinetId != null && membership['cabinet_id'] != cabinetId)) {
+        throw StateError('Ce compte ne dispose pas encore de l’accès requis à ce cabinet.');
+      }
+      return membership;
+    } catch (_) {
+      await disconnectAccount();
+      rethrow;
+    }
+  }
+
+  Future<void> registerAccount(String email, String password) async {
+    final client = await _requireClient();
+    final response = await client.auth.signUp(
+      email: email.trim(),
+      password: password,
+      emailRedirectTo: 'https://bkhmondocteur.github.io/docpocket-medocs/',
+    ).timeout(const Duration(seconds: 15));
+    if (response.session != null) await disconnectAccount();
+  }
+
+  Future<void> disconnectAccount() async {
+    final client = _client;
+    if (client?.auth.currentSession != null) {
+      await client!.auth.signOut(scope: SignOutScope.local)
+          .timeout(const Duration(seconds: 8));
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> listSecretaries() async {
+    final client = await _requireClient();
+    final rows = await client.rpc('list_cabinet_secretaries')
+        .timeout(const Duration(seconds: 10)) as List<dynamic>;
+    return rows.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> grantSecretary(String email, String name) async {
+    final client = await _requireClient();
+    await client.rpc('grant_cabinet_secretary', params: {
+      'p_email': email.trim(),
+      'p_name': name.trim(),
+    }).timeout(const Duration(seconds: 10));
+  }
+
+  Future<void> revokeSecretary(String userId) async {
+    final client = await _requireClient();
+    await client.rpc('revoke_cabinet_secretary', params: {
+      'p_user_id': userId,
+    }).timeout(const Duration(seconds: 10));
   }
 
   Timer? _autoSyncTimer;
@@ -145,184 +226,96 @@ class SupabaseSyncService {
   }
 
   Future<bool> _syncStock({String? actionDescription}) async {
-    if (!isConfigured) {
-      _setStatus(SyncStatus.idle, 'Supabase non configuré');
-      return false;
-    }
-    if (!LicenseService.instance.isAuthenticated) {
-      _setStatus(SyncStatus.idle, 'Session non authentifiée');
+    final client = _client;
+    final licenses = LicenseService.instance;
+    final localSession = licenses.currentSession;
+    final account = client?.auth.currentUser;
+    if (client == null || localSession == null || account == null) {
+      if (localSession?.isSecretary == true) _secretaryAccessLost.add(null);
+      _setStatus(SyncStatus.idle, 'Connectez un compte Supabase pour synchroniser le stock');
       return false;
     }
 
-    // Réparation automatique du cabinet_id pour les sessions Secrétaire
-    if (LicenseService.instance.isSecretary) {
-      final curCab = LicenseService.instance.activeCabinetId;
-      if (curCab == 'CAB_DELEGATED' || curCab == 'CAB_DEFAULT' || curCab.isEmpty) {
-        final secCode = LicenseService.instance.currentSession?.secretary?.accessCode;
-        if (secCode != null && secCode.isNotEmpty) {
-          try {
-            final remoteDel = await findRemoteDelegation(secCode);
-            if (remoteDel != null) {
-              final realCabId = (remoteDel['cabinet_id'] ?? remoteDel['cabinetId']) as String?;
-              if (realCabId != null && realCabId.isNotEmpty) {
-                await LicenseService.instance.updateSessionCabinetId(realCabId);
-                debugPrint('[SupabaseSyncService] Cabinet ID réparé vers : $realCabId');
-              }
-            }
-          } catch (e) {
-            debugPrint('[SupabaseSyncService] Erreur réparation cabinet secrétaire : $e');
-          }
-        }
-      }
-    }
-
-    final cabinetId = LicenseService.instance.activeCabinetId;
-    if (cabinetId.isEmpty || cabinetId == 'CAB_DEFAULT' || cabinetId == 'CAB_DELEGATED') {
-      _setStatus(SyncStatus.idle, 'En attente d\'activation du cabinet');
-      return false;
-    }
+    final cabinetId = localSession.cabinetId;
+    final expectedRole = localSession.isDoctor ? 'doctor' : 'secretary';
+    bool sessionChanged() => _sessionClosing ||
+        !identical(localSession, licenses.currentSession) ||
+        client.auth.currentUser?.id != account.id;
 
     _setStatus(SyncStatus.syncing, 'Synchronisation en cours...');
-
     try {
-      final now = DateTime.now().toIso8601String();
-      final operatorName = LicenseService.instance.userDisplayName;
-      final action = actionDescription ?? 'Mise à jour du stock';
-
-      // 1. Récupérer l'état distant depuis Supabase et fusionner
-      final remoteUrl = Uri.parse('$_supabaseUrl/rest/v1/cabinet_stock?cabinet_id=eq.$cabinetId&select=*');
-      final remoteResponse = await http.get(
-        remoteUrl,
-        headers: {
-          'apikey': _supabaseAnonKey,
-          'Authorization': 'Bearer $_supabaseAnonKey',
-          'Accept': 'application/json',
-        },
-      ).timeout(const Duration(seconds: 10));
-
-      if (_sessionClosing) return false;
-      if (remoteResponse.statusCode != 200) {
-        _setStatus(SyncStatus.offline, 'Stock distant indisponible (stock sauvegardé localement)');
+      final membership = await activeMembership();
+      if (sessionChanged()) return false;
+      if (membership == null ||
+          membership['cabinet_id'] != cabinetId ||
+          membership['role'] != expectedRole ||
+          (localSession.isSecretary && localSession.cloudUserId != account.id)) {
+        _setStatus(SyncStatus.error, 'Ce compte n’a plus accès au cabinet');
+        if (localSession.isSecretary) _secretaryAccessLost.add(null);
         return false;
       }
-      final List<dynamic> data = json.decode(remoteResponse.body) as List<dynamic>;
-      if (data.isNotEmpty) {
-        final row = data.first as Map<String, dynamic>;
-        final remoteStockJson = row['stock_json'] as String? ?? '';
-        final remoteAction = row['last_action'] as String? ?? '';
 
-        if (remoteStockJson.isNotEmpty) {
-          await DatabaseService.instance.mergeRemoteStockJson(
-            remoteStockJson,
-            remoteAction: remoteAction,
-          );
+      final remote = await client
+          .from('cabinet_stock')
+          .select('stock_json, updated_at, last_action')
+          .eq('cabinet_id', cabinetId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 10));
+      if (sessionChanged()) return false;
+      final remoteStock = remote?['stock_json'];
+      if (remoteStock is String && remoteStock.isNotEmpty) {
+        await DatabaseService.instance.mergeRemoteStockJson(
+          remoteStock,
+          remoteAction: remote?['last_action'] as String?,
+        );
+      }
+
+      if (sessionChanged()) return false;
+      final localJson = await DatabaseService.instance.exportBackupJson();
+      if (sessionChanged()) return false;
+      final payload = {
+        'stock_json': localJson,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+        'updated_by': localSession.displayName,
+        'last_action': actionDescription ?? 'Mise à jour du stock',
+      };
+
+      if (remote == null) {
+        await client.from('cabinet_stock').insert({
+          ...payload,
+          'cabinet_id': cabinetId,
+        }).timeout(const Duration(seconds: 10));
+      } else {
+        final written = await client
+            .from('cabinet_stock')
+            .update(payload)
+            .eq('cabinet_id', cabinetId)
+            .eq('updated_at', remote['updated_at'] as String)
+            .select('cabinet_id')
+            .maybeSingle()
+            .timeout(const Duration(seconds: 10));
+        if (written == null) {
+          _setStatus(SyncStatus.idle, 'Une modification distante sera relue à la prochaine synchronisation');
+          return false;
         }
       }
 
-      // 2. Envoyer le stock local unifié vers Supabase
-      if (_sessionClosing) return false;
-      final localJson = await DatabaseService.instance.exportBackupJson();
-      if (_sessionClosing) return false;
-      final upsertUrl = Uri.parse('$_supabaseUrl/rest/v1/cabinet_stock');
-      final payload = {
-        'cabinet_id': cabinetId,
-        'stock_json': localJson,
-        'updated_at': now,
-        'updated_by': operatorName,
-        'last_action': action,
-      };
-
-      final upsertResponse = await http.post(
-        upsertUrl,
-        headers: {
-          'apikey': _supabaseAnonKey,
-          'Authorization': 'Bearer $_supabaseAnonKey',
-          'Content-Type': 'application/json',
-          'Prefer': 'resolution=merge-duplicates',
-        },
-        body: json.encode(payload),
-      ).timeout(const Duration(seconds: 10));
-
-      if (upsertResponse.statusCode >= 200 && upsertResponse.statusCode < 300) {
-        _setStatus(SyncStatus.synced, 'Stock synchronisé avec le Cloud');
-        return true;
-      } else {
-        _setStatus(SyncStatus.offline, 'Serveur hors-ligne (stock sauvegardé localement)');
-        return false;
+      if (sessionChanged()) return false;
+      _setStatus(SyncStatus.synced, 'Stock synchronisé avec le cabinet');
+      return true;
+    } on PostgrestException catch (error) {
+      if (sessionChanged()) return false;
+      if (error.code == '42501' && localSession.isSecretary) {
+        _secretaryAccessLost.add(null);
       }
-    } catch (e) {
-      debugPrint('[SupabaseSyncService] Erreur synchronisation (mode hors-ligne activé) : $e');
-      _setStatus(SyncStatus.offline, 'Mode hors-ligne : données sauvegardées en local');
+      _setStatus(SyncStatus.error, 'Accès distant refusé ou stock modifié. Le stock local est conservé.');
+      return false;
+    } catch (_) {
+      if (sessionChanged()) return false;
+      _setStatus(SyncStatus.offline, 'Stock distant indisponible. Le stock local est conservé.');
+      if (localSession.isSecretary) _secretaryAccessLost.add(null);
       return false;
     }
-  }
-
-  /// Pousse une délégation secrétaire vers Supabase pour qu'elle puisse se connecter sur n'importe quel appareil
-  Future<void> pushDelegation(SecretaryDelegation delegation) async {
-    if (!isConfigured) return;
-
-    try {
-      final url = Uri.parse('$_supabaseUrl/rest/v1/cabinet_delegations');
-      final payload = {
-        'id': delegation.id,
-        'cabinet_id': delegation.cabinetId,
-        'secretary_name': delegation.secretaryName,
-        'access_code': delegation.accessCode,
-        'is_active': delegation.isActive,
-        'created_at': delegation.createdAt.toIso8601String(),
-      };
-      await http.post(
-        url,
-        headers: {
-          'apikey': _supabaseAnonKey,
-          'Authorization': 'Bearer $_supabaseAnonKey',
-          'Content-Type': 'application/json',
-          'Prefer': 'resolution=merge-duplicates',
-        },
-        body: json.encode(payload),
-      ).timeout(const Duration(seconds: 8));
-      debugPrint('[SupabaseSyncService] Délégation poussée vers Supabase : ${delegation.accessCode}');
-    } catch (e) {
-      debugPrint('[SupabaseSyncService] Erreur push délégation : $e');
-    }
-  }
-
-  /// Recherche une délégation distante dans Supabase via le code d'accès de la secrétaire
-  Future<Map<String, dynamic>?> findRemoteDelegation(String accessCode) async {
-    if (!isConfigured) return null;
-
-    try {
-      final cleanCode = accessCode.trim().toUpperCase();
-      final url = Uri.parse('$_supabaseUrl/rest/v1/cabinet_delegations?access_code=eq.$cleanCode&is_active=eq.true&select=*');
-      final res = await http.get(
-        url,
-        headers: {
-          'apikey': _supabaseAnonKey,
-          'Authorization': 'Bearer $_supabaseAnonKey',
-          'Accept': 'application/json',
-        },
-      ).timeout(const Duration(seconds: 8));
-
-      if (res.statusCode == 200) {
-        final list = json.decode(res.body) as List<dynamic>;
-        if (list.isNotEmpty) {
-          final row = list.first as Map<String, dynamic>;
-          final cId = (row['cabinet_id'] ?? row['cabinetId'] ?? '').toString();
-          return {
-            'id': row['id'],
-            'cabinet_id': cId,
-            'cabinetId': cId,
-            'secretary_name': row['secretary_name'] ?? row['secretaryName'] ?? '',
-            'accessCode': row['access_code'] ?? row['accessCode'] ?? cleanCode,
-            'isActive': row['is_active'] ?? row['isActive'] ?? true,
-            'createdAt': row['created_at'] ?? row['createdAt'] ?? DateTime.now().toIso8601String(),
-          };
-        }
-      }
-    } catch (e) {
-      debugPrint('[SupabaseSyncService] Erreur recherche délégation distante : $e');
-    }
-    return null;
   }
 
   /// Génère le script SQL complet pour créer les tables dans Supabase
@@ -355,8 +348,7 @@ CREATE TABLE IF NOT EXISTS public.cabinet_delegations (
 -- 3. Fermer les accès API tant que les autorisations par cabinet ne sont pas déployées.
 ALTER TABLE public.cabinet_stock ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cabinet_delegations ENABLE ROW LEVEL SECURITY;
-REVOKE ALL PRIVILEGES ON TABLE public.cabinet_stock, public.cabinet_delegations
-    FROM PUBLIC, anon, authenticated;
+-- Appliquer ensuite supabase/cabinet_access.sql pour les comptes du cabinet.
 
 -- Index pour des recherches ultra-rapides du code secrétaire et du cabinet
 CREATE INDEX IF NOT EXISTS idx_cabinet_delegations_code ON public.cabinet_delegations(access_code);

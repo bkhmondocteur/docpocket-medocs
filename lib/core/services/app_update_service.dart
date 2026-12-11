@@ -34,7 +34,10 @@ class AppUpdateService {
   static final AppUpdateService instance = AppUpdateService._internal();
   AppUpdateService._internal();
 
-  static const String currentVersion = '1.0.9';
+  static const String currentVersion = String.fromEnvironment(
+    'DOCPOCKET_VERSION',
+    defaultValue: '1.0.11',
+  );
   static const int currentBuildNumber = 10;
 
   static const String githubOwner = 'bkhmondocteur';

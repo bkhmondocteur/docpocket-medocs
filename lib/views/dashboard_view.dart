@@ -25,6 +25,7 @@ import 'widgets/create_custom_medicine_dialog.dart';
 import 'widgets/expiry_notifications_dialog.dart';
 import 'widgets/secretary_management_dialog.dart';
 import 'widgets/cloud_sync_dialog.dart';
+import 'widgets/cabinet_account_dialog.dart';
 import 'welcome_auth_view.dart';
 import '../../core/services/auto_backup_service.dart';
 import '../../core/services/expiry_notification_service.dart';
@@ -61,6 +62,8 @@ class _DashboardViewState extends State<DashboardView> {
   int _manualCount = 0;
   bool _isLoading = true;
   StreamSubscription<SyncStatus>? _syncSub;
+  StreamSubscription<void>? _accessLostSub;
+  bool _closingCabinet = false;
 
   @override
   void initState() {
@@ -74,6 +77,12 @@ class _DashboardViewState extends State<DashboardView> {
         setState(() {});
       }
     });
+    _accessLostSub = SupabaseSyncService.instance.onSecretaryAccessLost.listen((_) {
+      if (LicenseService.instance.isSecretary) unawaited(_closeCabinetSession());
+    });
+    if (LicenseService.instance.isSecretary) {
+      unawaited(SupabaseSyncService.instance.syncStock());
+    }
     _loadData();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _checkAutoBackupPrompt();
@@ -97,6 +106,7 @@ class _DashboardViewState extends State<DashboardView> {
   @override
   void dispose() {
     _syncSub?.cancel();
+    _accessLostSub?.cancel();
     BarcodeHardwareListener.instance.removeListener(_onGlobalBarcodeScanned);
     BarcodeHardwareListener.instance.stopListening();
     _searchController.dispose();
@@ -404,23 +414,61 @@ class _DashboardViewState extends State<DashboardView> {
       ),
     );
 
-    if (confirm == true && mounted) {
-      await SupabaseSyncService.instance.finishSyncBeforeLogout();
-      await LicenseService.instance.logout();
-      // Vider toute donnée du cabinet en mémoire pour qu'aucun autre médecin n'y accède
-      DatabaseService.instance.clearMemoryState();
-      MedicinesCatalogService.instance.clearMemoryState();
-      AutoBackupService.instance.clearMemoryState();
-      SupabaseSyncService.instance.resetSyncState();
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const WelcomeAuthView()),
-      );
+    if (confirm == true && mounted) await _closeCabinetSession();
+  }
+
+  Future<void> _closeCabinetSession() async {
+    if (_closingCabinet || !mounted) return;
+    setState(() => _closingCabinet = true);
+    final sync = SupabaseSyncService.instance;
+    await sync.finishSyncBeforeLogout();
+    try {
+      await sync.disconnectAccount();
+    } catch (_) {
+      // La session locale doit être verrouillée même si le serveur est indisponible.
     }
+    await LicenseService.instance.logout();
+    DatabaseService.instance.clearMemoryState();
+    MedicinesCatalogService.instance.clearMemoryState();
+    AutoBackupService.instance.clearMemoryState();
+    sync.resetSyncState();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const WelcomeAuthView()),
+      (_) => false,
+    );
+  }
+
+  Future<void> _showCloudSync() async {
+    final licenses = LicenseService.instance;
+    final sync = SupabaseSyncService.instance;
+    if (licenses.isDoctor) {
+      final cabinetId = licenses.activeCabinetId;
+      Map<String, dynamic>? membership;
+      try {
+        membership = await sync.activeMembership();
+      } catch (_) {}
+      if (!mounted) return;
+      if (membership?['role'] != 'doctor' || membership?['cabinet_id'] != cabinetId) {
+        final connected = await CabinetAccountDialog.connect(
+          context,
+          role: 'doctor',
+          cabinetId: cabinetId,
+        );
+        if (connected == null || !mounted) return;
+        await sync.syncStock(actionDescription: 'Connexion du médecin');
+      }
+    }
+    if (!mounted) return;
+    await CloudSyncDialog.show(context);
+    if (mounted) await _loadData();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_closingCabinet) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -560,7 +608,7 @@ class _DashboardViewState extends State<DashboardView> {
                   SecretaryManagementDialog.show(context);
                   break;
                 case 'cloud_sync':
-                  CloudSyncDialog.show(context).then((_) => _loadData());
+                  _showCloudSync();
                   break;
                 case 'license_key':
                   _showDoctorLicenseDialog();

@@ -110,6 +110,7 @@ class CabinetSession {
   final String displayName;
   final DoctorProfile? doctor;
   final SecretaryDelegation? secretary;
+  final String? cloudUserId;
   final DateTime loggedAt;
 
   const CabinetSession({
@@ -118,6 +119,7 @@ class CabinetSession {
     required this.displayName,
     this.doctor,
     this.secretary,
+    this.cloudUserId,
     required this.loggedAt,
   });
 
@@ -138,6 +140,7 @@ class CabinetSession {
         displayName: displayName ?? this.displayName,
         doctor: doctor ?? this.doctor,
         secretary: secretary ?? this.secretary,
+        cloudUserId: cloudUserId,
         loggedAt: loggedAt ?? this.loggedAt,
       );
 
@@ -147,6 +150,7 @@ class CabinetSession {
         'displayName': displayName,
         'doctor': doctor?.toMap(),
         'secretary': secretary?.toMap(),
+        'cloudUserId': cloudUserId,
         'loggedAt': loggedAt.toIso8601String(),
       };
 
@@ -156,6 +160,7 @@ class CabinetSession {
         displayName: map['displayName'] as String? ?? '',
         doctor: map['doctor'] != null ? DoctorProfile.fromMap(map['doctor'] as Map<String, dynamic>) : null,
         secretary: map['secretary'] != null ? SecretaryDelegation.fromMap(map['secretary'] as Map<String, dynamic>) : null,
+        cloudUserId: map['cloudUserId'] as String?,
         loggedAt: DateTime.tryParse(map['loggedAt'] as String? ?? '') ?? DateTime.now(),
       );
 

@@ -10,9 +10,23 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   try {
-    await LicenseService.instance.init();
+    final licenses = LicenseService.instance;
+    final sync = SupabaseSyncService.instance;
+    await licenses.init();
+    await sync.init();
+    if (licenses.isSecretary) {
+      Map<String, dynamic>? membership;
+      try {
+        membership = await sync.activeMembership();
+      } catch (_) {}
+      if (membership?['role'] != 'secretary' ||
+          membership?['cabinet_id'] != licenses.activeCabinetId ||
+          membership?['user_id'] != licenses.currentSession?.cloudUserId) {
+        await licenses.logout();
+        await sync.disconnectAccount();
+      }
+    }
     await DatabaseService.instance.init();
-    await SupabaseSyncService.instance.init();
 
     // Synchronisation initiale au démarrage si le cabinet est activé
     if (LicenseService.instance.isAuthenticated) {
