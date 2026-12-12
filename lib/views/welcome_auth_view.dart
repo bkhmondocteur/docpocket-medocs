@@ -31,6 +31,7 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
   final _doctorPrenomController = TextEditingController();
   final _doctorOrderController = TextEditingController();
   final _doctorKeyController = TextEditingController();
+  final _secretaryKeyController = TextEditingController();
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -57,6 +58,7 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
     _doctorPrenomController.dispose();
     _doctorOrderController.dispose();
     _doctorKeyController.dispose();
+    _secretaryKeyController.dispose();
     super.dispose();
   }
 
@@ -113,13 +115,15 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
     }
   }
 
-  Future<void> _handleSecretarySubmit() async {
+  Future<void> _handleSecretarySubmit({bool emailAccount = false}) async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
     try {
-      final membership = await CabinetAccountDialog.connect(context, role: 'secretary');
+      final membership = emailAccount
+          ? await CabinetAccountDialog.connect(context, role: 'secretary')
+          : await SupabaseSyncService.instance.activateSecretaryKey(_secretaryKeyController.text.trim());
       if (membership == null || !mounted) return;
       await LicenseService.instance.activateAuthorizedSecretary(
         cloudUserId: membership['user_id'] as String,
@@ -131,11 +135,15 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const DashboardView()),
       );
-    } catch (_) {
+    } catch (error) {
       await LicenseService.instance.logout();
-      await SupabaseSyncService.instance.disconnectAccount();
+      try {
+        await SupabaseSyncService.instance.disconnectAccount();
+      } catch (_) {}
       if (mounted) {
-        setState(() => _errorMessage = 'Impossible d’ouvrir la session secrétaire.');
+        setState(() => _errorMessage = error is StateError
+            ? error.message.toString()
+            : 'Impossible d’ouvrir la session secrétaire.');
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -408,14 +416,29 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Le médecin autorise votre compte DocPocket avec votre adresse e-mail.',
+              'Saisissez la clé secrétaire fournie par votre médecin.',
               style: TextStyle(fontSize: 13, color: AppColors.slateMedium),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _secretaryKeyController,
+              enabled: !_isLoading,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) => _handleSecretarySubmit(),
+              decoration: const InputDecoration(labelText: 'Clé secrétaire'),
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
               onPressed: _isLoading ? null : _handleSecretarySubmit,
               icon: const Icon(Icons.login_rounded),
               label: const Text('Connexion secrétaire'),
+            ),
+            TextButton(
+              onPressed: _isLoading ? null : () => _handleSecretarySubmit(emailAccount: true),
+              child: const Text('Utiliser un compte e-mail existant'),
             ),
           ],
         ),

@@ -168,6 +168,47 @@ class SupabaseSyncService {
     }
   }
 
+  Future<String> issueSecretaryKey(String name) async {
+    final client = await _requireClient();
+    try {
+      final response = await client.functions.invoke('secretary-access', body: {
+        'action': 'issue',
+        'name': name.trim(),
+      }).timeout(const Duration(seconds: 25));
+      return (response.data as Map<String, dynamic>)['key'] as String;
+    } on FunctionException catch (error) {
+      if (error.status == 403) {
+        throw StateError('Une licence médecin active est requise.');
+      }
+      throw StateError('La génération de la clé est indisponible.');
+    }
+  }
+
+  Future<Map<String, dynamic>> activateSecretaryKey(String key) async {
+    if (!RegExp(r'^DPS2-[0-9a-f]{64}$').hasMatch(key)) {
+      throw StateError('Demandez au médecin une clé secrétaire au format DPS2.');
+    }
+    final client = await _requireClient();
+    try {
+      final response = await client.functions.invoke('secretary-access', body: {
+        'action': 'login',
+        'key': key,
+      }).timeout(const Duration(seconds: 20));
+      final data = response.data as Map<String, dynamic>;
+      final auth = await client.auth.setSession(data['refresh_token'] as String);
+      final membership = await activeMembership();
+      if (membership == null || membership['role'] != 'secretary' ||
+          membership['user_id'] != auth.user?.id ||
+          membership['cabinet_id'] != data['cabinet_id']) {
+        throw StateError('Cette clé ne donne plus accès au cabinet.');
+      }
+      return membership;
+    } on FunctionException catch (error) {
+      if (error.status == 403) throw StateError('Clé secrétaire invalide ou révoquée.');
+      throw StateError('Le service de connexion est temporairement indisponible.');
+    }
+  }
+
   Future<void> registerAccount(String email, String password) async {
     final client = await _requireClient();
     final response = await client.auth.signUp(

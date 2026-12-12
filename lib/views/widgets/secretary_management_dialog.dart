@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/services/license_service.dart';
@@ -41,6 +42,7 @@ class _SecretaryManagementDialogState extends State<SecretaryManagementDialog> {
   List<Map<String, dynamic>> _secretaries = [];
   bool _busy = true;
   String? _message;
+  String? _issuedKey;
 
   @override
   void initState() {
@@ -70,10 +72,38 @@ class _SecretaryManagementDialogState extends State<SecretaryManagementDialog> {
       if (mounted) setState(() => _secretaries = rows);
     } on PostgrestException catch (error) {
       if (mounted) setState(() => _message = error.message);
+    } on StateError catch (error) {
+      if (mounted) setState(() => _message = error.message.toString());
     } catch (_) {
       if (mounted) setState(() => _message = 'Le serveur est indisponible.');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _issueKey() async {
+    final name = _name.text.trim();
+    if (name.isEmpty || name.length > 120) {
+      setState(() => _message = 'Renseignez le nom de la secrétaire (120 caractères maximum).');
+      return;
+    }
+    await _update(() async {
+      final key = await _sync.issueSecretaryKey(name);
+      if (mounted) {
+        _name.clear();
+        setState(() => _issuedKey = key);
+      }
+    });
+  }
+
+  Future<void> _copyKey(String key) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: key));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Clé copiée.')));
+      }
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Sélectionnez la clé pour la copier manuellement.');
     }
   }
 
@@ -103,23 +133,37 @@ class _SecretaryManagementDialogState extends State<SecretaryManagementDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('La secrétaire doit avoir confirmé son compte DocPocket avec cette adresse.'),
-              const SizedBox(height: 12),
               TextField(controller: _name, enabled: !_busy,
                   decoration: const InputDecoration(labelText: 'Nom de la secrétaire')),
               const SizedBox(height: 8),
-              TextField(controller: _email, enabled: !_busy,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'E-mail du compte DocPocket')),
-              const SizedBox(height: 8),
-              FilledButton(onPressed: _busy ? null : _grant, child: const Text('Autoriser l’accès')),
+              FilledButton(onPressed: _busy ? null : _issueKey, child: const Text('Générer la clé secrétaire')),
+              if (_issuedKey case final key?) ...[
+                const SizedBox(height: 12),
+                const Text('Copiez cette clé avant de fermer. Remettez-la uniquement à votre secrétaire.'),
+                SelectableText(key),
+                OutlinedButton.icon(
+                  onPressed: () => _copyKey(key),
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Copier la clé'),
+                ),
+              ],
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Autoriser un compte e-mail existant'),
+                children: [
+                  TextField(controller: _email, enabled: !_busy,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(labelText: 'E-mail du compte DocPocket')),
+                  TextButton(onPressed: _busy ? null : _grant, child: const Text('Autoriser l’accès')),
+                ],
+              ),
               if (_busy) const LinearProgressIndicator(),
               if (_message != null) Text(_message!),
               for (final secretary in _secretaries)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(secretary['display_name'] as String),
-                  subtitle: Text(secretary['email'] as String? ?? ''),
+                  subtitle: Text(secretary['email'] as String? ?? 'Accès par clé'),
                   trailing: IconButton(
                     tooltip: 'Révoquer l’accès',
                     onPressed: _busy

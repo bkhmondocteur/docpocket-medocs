@@ -36,7 +36,7 @@ class AppUpdateService {
 
   static const String currentVersion = String.fromEnvironment(
     'DOCPOCKET_VERSION',
-    defaultValue: '1.0.12',
+    defaultValue: '1.0.13',
   );
   static const int currentBuildNumber = 10;
 

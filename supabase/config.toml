@@ -2,3 +2,6 @@ project_id = "docpocket-medocs"
 
 [functions.activate-doctor]
 verify_jwt = true
+
+[functions.secretary-access]
+verify_jwt = true
