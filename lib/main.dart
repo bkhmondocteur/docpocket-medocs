@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'core/constants/app_colors.dart';
 import 'core/database/database_service.dart';
 import 'core/services/license_service.dart';
+import 'core/services/local_wifi_sync_service.dart';
 import 'core/services/supabase_sync_service.dart';
+import 'models/cabinet_auth.dart';
 import 'views/dashboard_view.dart';
 import 'views/welcome_auth_view.dart';
 
@@ -14,7 +16,9 @@ void main() async {
     final sync = SupabaseSyncService.instance;
     await licenses.init();
     await sync.init();
-    if (licenses.isSecretary) {
+    if (licenses.isSecretary &&
+        licenses.activeSyncMode == LicenseSyncMode.cloud &&
+        !(licenses.currentSession?.secretary?.id.startsWith('WSEC_') ?? false)) {
       Map<String, dynamic>? membership;
       try {
         membership = await sync.activeMembership();
@@ -28,13 +32,19 @@ void main() async {
     }
     await DatabaseService.instance.init();
 
-    // Synchronisation initiale au démarrage si le cabinet est activé
-    if (LicenseService.instance.isAuthenticated) {
-      try {
-        await SupabaseSyncService.instance
-            .syncStock(actionDescription: 'Démarrage application')
-            .timeout(const Duration(seconds: 3));
-      } catch (_) {}
+    // Démarrage de la synchronisation selon le mode de licence
+    if (licenses.isAuthenticated) {
+      if (licenses.allowsWifiSync) {
+        await LocalWifiSyncService.instance.startIfAllowed();
+      }
+      if (licenses.allowsCloudSync &&
+          (licenses.activeSyncMode == LicenseSyncMode.cloud || licenses.isMixedCloudAutoEnabled)) {
+        try {
+          await SupabaseSyncService.instance
+              .syncStock(actionDescription: 'Démarrage application')
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {}
+      }
     }
   } catch (e) {
     debugPrint('Init services warning: $e');

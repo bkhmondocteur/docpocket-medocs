@@ -49,3 +49,21 @@ test('Les changements de cabinet, d’identité et les signatures étrangères s
 test('Une licence expirée est refusée', async () => {
   await assert.rejects(verifyDoctorLicense(trusted, request, now + 3600_000));
 });
+
+test('Les licences wifi uniquement sont refusées côté Cloud tandis que mixed et cloud passent', async () => {
+  await assert.rejects(
+    verifyDoctorLicense(trusted, { ...request, license: issue({ ...claims, sync_mode: 'wifi' }) }, now),
+  );
+  const mixed = await verifyDoctorLicense(
+    trusted,
+    { ...request, license: issue({ ...claims, sync_mode: 'mixed' }) },
+    now,
+  );
+  assert.equal(mixed.sync_mode, 'mixed');
+  const cloud = await verifyDoctorLicense(
+    trusted,
+    { ...request, license: issue({ ...claims, sync_mode: 'cloud' }) },
+    now,
+  );
+  assert.equal(cloud.sync_mode, 'cloud');
+});

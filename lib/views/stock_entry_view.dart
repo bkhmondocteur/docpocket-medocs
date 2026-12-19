@@ -351,13 +351,16 @@ class _StockEntryViewState extends State<StockEntryView> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+          : Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                     // Bandeau scanner
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -760,19 +763,19 @@ class _StockEntryViewState extends State<StockEntryView> {
                               ],
                             ),
                             const SizedBox(height: 12),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 8,
+                              runSpacing: 8,
                               children: [
                                 OutlinedButton(
                                   onPressed: () => _adjustQuantity(5),
                                   child: const Text('+5 boîtes'),
                                 ),
-                                const SizedBox(width: 10),
                                 OutlinedButton(
                                   onPressed: () => _adjustQuantity(10),
                                   child: const Text('+10 boîtes'),
                                 ),
-                                const SizedBox(width: 10),
                                 OutlinedButton(
                                   onPressed: () => _adjustQuantity(20),
                                   child: const Text('+20 boîtes'),
@@ -783,21 +786,46 @@ class _StockEntryViewState extends State<StockEntryView> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 26),
-
-                    // Validation
-                    BigTouchButton(
-                      label: 'Valider l\'Entrée en Stock',
-                      subtitle: 'Incrémente le stock avec le lot et la date de péremption',
-                      icon: Icons.check_circle_rounded,
-                      color: AppColors.primaryBlue,
-                      onPressed: _saveEntry,
-                    ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
                   ],
                 ),
               ),
             ),
+          ),
+                _buildStickySubmitBar(),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildStickySubmitBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: const Border(top: BorderSide(color: AppColors.slateLight)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.08),
+            blurRadius: 14,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: BigTouchButton(
+            label: 'Valider l\'Entrée en Stock',
+            subtitle: 'Incrémente le stock avec le lot et la date de péremption',
+            icon: Icons.check_circle_rounded,
+            color: AppColors.primaryBlue,
+            gradient: AppColors.entryGradient,
+            height: 58,
+            onPressed: _saveEntry,
+          ),
+        ),
+      ),
     );
   }
 }

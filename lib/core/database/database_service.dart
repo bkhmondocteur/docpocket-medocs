@@ -4,12 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../models/cabinet_auth.dart';
 import '../../models/medicine.dart';
 import '../../models/medicine_batch.dart';
 import '../../models/stock_movement.dart';
 import '../../models/stock_alert_level.dart';
 import '../services/auto_backup_service.dart';
 import '../services/license_service.dart';
+import '../services/local_wifi_sync_service.dart';
 import '../services/medicines_catalog_service.dart';
 import '../services/supabase_sync_service.dart';
 
@@ -216,10 +218,34 @@ class DatabaseService {
       }
     }
 
-    // Synchronisation en arrière-plan avec Supabase Cloud si activée
-    if (triggerCloudSync && SupabaseSyncService.instance.isAutoSyncEnabled && LicenseService.instance.isAuthenticated) {
-      SupabaseSyncService.instance.syncStock();
+    // Synchronisation instantanée selon le mode de la licence (Wi-Fi local prioritaire / Cloud)
+    if (triggerCloudSync && LicenseService.instance.isAuthenticated) {
+      final licenses = LicenseService.instance;
+      if (licenses.allowsWifiSync) {
+        LocalWifiSyncService.instance.notifyLocalMutation();
+      }
+      if (licenses.allowsCloudSync &&
+          SupabaseSyncService.instance.isAutoSyncEnabled &&
+          (licenses.activeSyncMode == LicenseSyncMode.cloud || licenses.isMixedCloudAutoEnabled)) {
+        SupabaseSyncService.instance.syncStock();
+      }
     }
+  }
+
+  /// Empreinte rapide de l'état local pour la détection de delta sur le réseau Wi-Fi
+  String computeLocalRevisionTag() {
+    var totalBoxes = 0;
+    var latestMs = 0;
+    for (final m in _medicines.values) {
+      totalBoxes += m.totalStock;
+      final ms = m.updatedAt.millisecondsSinceEpoch;
+      if (ms > latestMs) latestMs = ms;
+    }
+    for (final d in _deletedMedicines.values) {
+      final ms = d.millisecondsSinceEpoch;
+      if (ms > latestMs) latestMs = ms;
+    }
+    return '${_medicines.length}:$totalBoxes:${_movements.length}:${_deletedMedicines.length}:$latestMs:${LicenseService.instance.revokedWifiSecretaryIds.length}';
   }
 
   /// Réinitialise l'ensemble des stocks et mouvements du cabinet actif pour repartir à zéro
@@ -227,7 +253,7 @@ class DatabaseService {
     final scope = _scopeId;
     _medicines.clear();
     _movements.clear();
-    await _persist();
+    await _persist(triggerCloudSync: false);
     if (!kIsWeb && scope != 'NONE') {
       try {
         final docDir = await getApplicationDocumentsDirectory();
@@ -238,7 +264,15 @@ class DatabaseService {
       } catch (_) {}
     }
     await AutoBackupService.instance.triggerAutoBackup();
-    if (SupabaseSyncService.instance.isAutoSyncEnabled && LicenseService.instance.isAuthenticated) {
+    final licenses = LicenseService.instance;
+    if (licenses.isAuthenticated && licenses.allowsWifiSync) {
+      LocalWifiSyncService.instance.notifyLocalMutation(
+        actionDescription: 'Remise à zéro du stock par le Médecin',
+      );
+    }
+    if (licenses.isAuthenticated &&
+        licenses.allowsCloudSync &&
+        SupabaseSyncService.instance.isAutoSyncEnabled) {
       SupabaseSyncService.instance.syncStock(actionDescription: 'Remise à zéro du stock par le Médecin');
     }
   }
@@ -910,6 +944,12 @@ class DatabaseService {
       'movements': movements.map((mov) => mov.toMap()).toList(),
       'deletedMedicines': _deletedMedicines.map((k, v) => MapEntry(k, v.toIso8601String())),
       'customMedicines': customMeds.map((m) => m.toMap()).toList(),
+      if (LicenseService.instance.revokedWifiSecretaryIds.isNotEmpty)
+        'revokedWifiSecretaries': LicenseService.instance.revokedWifiSecretaryIds.toList(),
+      if (LicenseService.instance.activeSyncMode == LicenseSyncMode.mixed &&
+          LicenseService.instance.isDoctor &&
+          (LicenseService.instance.activeWifiSyncKey?.isNotEmpty ?? false))
+        'wifiSyncKey': LicenseService.instance.activeWifiSyncKey,
     };
 
     return const JsonEncoder.withIndent('  ').convert(exportData);
@@ -966,6 +1006,13 @@ class DatabaseService {
       final movesJson = decoded['movements'] as List<dynamic>? ?? [];
       final remoteDeletedMap = decoded['deletedMedicines'] as Map<String, dynamic>? ?? {};
       final remoteCustomMeds = decoded['customMedicines'] as List<dynamic>? ?? [];
+      final remoteWifiKey = decoded['wifiSyncKey']?.toString();
+      if (remoteWifiKey != null &&
+          remoteWifiKey.isNotEmpty &&
+          (LicenseService.instance.activeWifiSyncKey == null ||
+              LicenseService.instance.activeWifiSyncKey!.isEmpty)) {
+        await LicenseService.instance.saveScopedWifiSyncKey(remoteWifiKey);
+      }
 
       // Si l'action distante est une remise à zéro explicite par le Médecin
       final isClearAction = remoteAction != null && remoteAction.contains('Remise à zéro');

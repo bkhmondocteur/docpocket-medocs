@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../models/cabinet_auth.dart';
 import '../database/database_service.dart';
 import 'license_service.dart';
 
@@ -257,7 +258,13 @@ class SupabaseSyncService {
   void startAutoSyncTimer() {
     _autoSyncTimer?.cancel();
     _autoSyncTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (isConfigured && LicenseService.instance.isAuthenticated && _status != SyncStatus.syncing) {
+      final licenses = LicenseService.instance;
+      final allowAutoCloud = licenses.allowsCloudSync &&
+          (licenses.activeSyncMode == LicenseSyncMode.cloud || licenses.isMixedCloudAutoEnabled);
+      if (isConfigured &&
+          licenses.isAuthenticated &&
+          allowAutoCloud &&
+          _status != SyncStatus.syncing) {
         syncStock(actionDescription: 'Synchronisation automatique temps réel');
       }
     });
@@ -313,6 +320,10 @@ class SupabaseSyncService {
     final licenses = LicenseService.instance;
     final localSession = licenses.currentSession;
     final account = client?.auth.currentUser;
+    if (localSession != null && !licenses.allowsCloudSync) {
+      _setStatus(SyncStatus.idle, 'Licence en mode Wi-Fi local uniquement');
+      return false;
+    }
     if (client == null || localSession == null || account == null) {
       if (localSession?.isSecretary == true) _secretaryAccessLost.add(null);
       _setStatus(SyncStatus.idle, 'Connectez un compte Supabase pour synchroniser le stock');

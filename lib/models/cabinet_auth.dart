@@ -1,5 +1,40 @@
 import 'dart:convert';
 
+/// Mode de synchronisation autorisé par la clé de licence
+enum LicenseSyncMode {
+  wifi,
+  cloud,
+  mixed;
+
+  bool get allowsWifi => this == LicenseSyncMode.wifi || this == LicenseSyncMode.mixed;
+  bool get allowsCloud => this == LicenseSyncMode.cloud || this == LicenseSyncMode.mixed;
+
+  String get wireValue => name;
+
+  String get label {
+    switch (this) {
+      case LicenseSyncMode.wifi:
+        return 'Wi-Fi local uniquement';
+      case LicenseSyncMode.cloud:
+        return 'Cloud Supabase uniquement';
+      case LicenseSyncMode.mixed:
+        return 'Mixte (Wi-Fi local + Cloud)';
+    }
+  }
+
+  static LicenseSyncMode fromWire(String? value) {
+    switch (value?.trim().toLowerCase()) {
+      case 'wifi':
+        return LicenseSyncMode.wifi;
+      case 'mixed':
+        return LicenseSyncMode.mixed;
+      case 'cloud':
+      default:
+        return LicenseSyncMode.cloud;
+    }
+  }
+}
+
 /// Rôle de l'utilisateur dans DocPocket Medocs
 enum UserRole {
   doctor,
@@ -31,6 +66,8 @@ class DoctorProfile {
   final String orderNumber;
   final String licenseKey;
   final String cabinetId;
+  final LicenseSyncMode syncMode;
+  final DateTime? licenseExpiresAt;
   final DateTime activatedAt;
 
   const DoctorProfile({
@@ -39,6 +76,8 @@ class DoctorProfile {
     required this.orderNumber,
     required this.licenseKey,
     required this.cabinetId,
+    this.syncMode = LicenseSyncMode.cloud,
+    this.licenseExpiresAt,
     required this.activatedAt,
   });
 
@@ -50,6 +89,8 @@ class DoctorProfile {
         'orderNumber': orderNumber,
         'licenseKey': licenseKey,
         'cabinetId': cabinetId,
+        'syncMode': syncMode.wireValue,
+        'licenseExpiresAt': licenseExpiresAt?.toIso8601String(),
         'activatedAt': activatedAt.toIso8601String(),
       };
 
@@ -59,6 +100,8 @@ class DoctorProfile {
         orderNumber: map['orderNumber'] as String? ?? '',
         licenseKey: map['licenseKey'] as String? ?? '',
         cabinetId: map['cabinetId'] as String? ?? '',
+        syncMode: LicenseSyncMode.fromWire(map['syncMode'] as String?),
+        licenseExpiresAt: DateTime.tryParse(map['licenseExpiresAt'] as String? ?? ''),
         activatedAt: DateTime.tryParse(map['activatedAt'] as String? ?? '') ?? DateTime.now(),
       );
 
@@ -111,6 +154,8 @@ class CabinetSession {
   final DoctorProfile? doctor;
   final SecretaryDelegation? secretary;
   final String? cloudUserId;
+  final LicenseSyncMode syncMode;
+  final DateTime? licenseExpiresAt;
   final DateTime loggedAt;
 
   const CabinetSession({
@@ -120,6 +165,8 @@ class CabinetSession {
     this.doctor,
     this.secretary,
     this.cloudUserId,
+    this.syncMode = LicenseSyncMode.cloud,
+    this.licenseExpiresAt,
     required this.loggedAt,
   });
 
@@ -132,6 +179,8 @@ class CabinetSession {
     String? displayName,
     DoctorProfile? doctor,
     SecretaryDelegation? secretary,
+    LicenseSyncMode? syncMode,
+    DateTime? licenseExpiresAt,
     DateTime? loggedAt,
   }) =>
       CabinetSession(
@@ -141,6 +190,8 @@ class CabinetSession {
         doctor: doctor ?? this.doctor,
         secretary: secretary ?? this.secretary,
         cloudUserId: cloudUserId,
+        syncMode: syncMode ?? this.syncMode,
+        licenseExpiresAt: licenseExpiresAt ?? this.licenseExpiresAt,
         loggedAt: loggedAt ?? this.loggedAt,
       );
 
@@ -151,6 +202,8 @@ class CabinetSession {
         'doctor': doctor?.toMap(),
         'secretary': secretary?.toMap(),
         'cloudUserId': cloudUserId,
+        'syncMode': syncMode.wireValue,
+        'licenseExpiresAt': licenseExpiresAt?.toIso8601String(),
         'loggedAt': loggedAt.toIso8601String(),
       };
 
@@ -161,6 +214,8 @@ class CabinetSession {
         doctor: map['doctor'] != null ? DoctorProfile.fromMap(map['doctor'] as Map<String, dynamic>) : null,
         secretary: map['secretary'] != null ? SecretaryDelegation.fromMap(map['secretary'] as Map<String, dynamic>) : null,
         cloudUserId: map['cloudUserId'] as String?,
+        syncMode: LicenseSyncMode.fromWire(map['syncMode'] as String?),
+        licenseExpiresAt: DateTime.tryParse(map['licenseExpiresAt'] as String? ?? ''),
         loggedAt: DateTime.tryParse(map['loggedAt'] as String? ?? '') ?? DateTime.now(),
       );
 

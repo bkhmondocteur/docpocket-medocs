@@ -271,11 +271,14 @@ class _StockExitViewState extends State<StockExitView> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+          : Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                   // Bandeau scanner douchette
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -558,19 +561,25 @@ class _StockExitViewState extends State<StockExitView> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Row(
-                                  children: [
-                                    Icon(Icons.check_circle_rounded, color: AppColors.primaryDark, size: 20),
-                                    SizedBox(width: 8),
-                                    Text(
-                                      'Médicament sélectionné',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.primaryDark,
-                                        fontSize: 13,
+                                const Expanded(
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.check_circle_rounded, color: AppColors.primaryDark, size: 20),
+                                      SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Médicament sélectionné',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.primaryDark,
+                                            fontSize: 13,
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                                 TextButton.icon(
                                   onPressed: () {
@@ -687,12 +696,16 @@ class _StockExitViewState extends State<StockExitView> {
                               children: [
                                 Icon(Icons.person_pin_rounded, color: AppColors.primaryDark, size: 20),
                                 SizedBox(width: 8),
-                                Text(
-                                  'Traçabilité Patient (Optionnel)',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.slateDark,
+                                Expanded(
+                                  child: Text(
+                                    'Traçabilité Patient (Optionnel)',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.slateDark,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -730,14 +743,19 @@ class _StockExitViewState extends State<StockExitView> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
-                                  'Nombre de boîtes remises',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.slateDark,
+                                const Expanded(
+                                  child: Text(
+                                    'Nombre de boîtes remises',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.slateDark,
+                                    ),
                                   ),
                                 ),
+                                const SizedBox(width: 8),
                                 Text(
                                   'Max : $_maxSelectableQuantity',
                                   style: const TextStyle(
@@ -792,22 +810,49 @@ class _StockExitViewState extends State<StockExitView> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 20),
-
-                    // Gros bouton tactile de remise immédiate
-                    BigTouchButton(
-                      label: 'Confirmer la Remise au Patient',
-                      subtitle: (!_useAutoFefo && _selectedBatch != null)
-                          ? 'Décrémente le lot ${_selectedBatch!.batchNumber} (Exp : ${_selectedBatch!.expiryDateFormatted})'
-                          : 'Décrémente automatiquement selon la règle FEFO',
-                      icon: Icons.output_rounded,
-                      color: AppColors.primaryDark,
-                      onPressed: _confirmExit,
-                    ),
+                    const SizedBox(height: 12),
                   ],
                 ],
               ),
             ),
+          ),
+                if (_availableMedicines.isNotEmpty && _selectedMedicine != null)
+                  _buildStickyConfirmExitBar(),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildStickyConfirmExitBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: const Border(top: BorderSide(color: AppColors.slateLight)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.08),
+            blurRadius: 14,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: BigTouchButton(
+            label: 'Confirmer la Remise au Patient',
+            subtitle: (!_useAutoFefo && _selectedBatch != null)
+                ? 'Lot ${_selectedBatch!.batchNumber} (Exp : ${_selectedBatch!.expiryDateFormatted})'
+                : 'Décrémente automatiquement selon la règle FEFO',
+            icon: Icons.output_rounded,
+            color: AppColors.tealPrimary,
+            gradient: AppColors.exitGradient,
+            height: 58,
+            onPressed: _confirmExit,
+          ),
+        ),
+      ),
     );
   }
 

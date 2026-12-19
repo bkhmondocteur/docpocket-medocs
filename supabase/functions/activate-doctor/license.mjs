@@ -23,6 +23,10 @@ export async function verifyDoctorLicense(publicKey, input, now = Date.now()) {
     throw new Error('Invalid license');
   }
   const claims = JSON.parse(new TextDecoder().decode(bytes(data)));
+  const syncMode = claims?.sync_mode;
+  if (syncMode !== undefined && syncMode !== 'cloud' && syncMode !== 'mixed') {
+    throw new Error('Offline Wi-Fi license cannot access Supabase Cloud');
+  }
   if (!claims || !Number.isSafeInteger(claims.exp) || claims.exp <= now / 1000 ||
       typeof claims.cabinet_id !== 'string' || !/^CAB-[A-Za-z0-9_-]+$/u.test(claims.cabinet_id) ||
       !normalize(claims.nom) || !normalize(claims.prenom) || !normalize(claims.ordre) ||

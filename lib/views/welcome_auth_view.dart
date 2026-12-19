@@ -1,10 +1,13 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../core/constants/app_colors.dart';
 import '../core/database/database_service.dart';
 import '../core/services/auto_backup_service.dart';
 import '../core/services/license_service.dart';
+import '../core/services/local_wifi_sync_service.dart';
 import '../core/services/medicines_catalog_service.dart';
 import '../core/services/supabase_sync_service.dart';
+import '../models/cabinet_auth.dart';
 import 'dashboard_view.dart';
 import 'widgets/cabinet_account_dialog.dart';
 
@@ -81,25 +84,98 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
         throw Exception('Veuillez saisir votre clé de licence officielle (DPM2…).');
       }
 
-      final membership = await SupabaseSyncService.instance.activateDoctorLicense(
+      final verified = LicenseService.verifySignedDoctorLicense(
         nom: nom,
         prenom: prenom,
         orderNumber: order,
         license: key,
       );
-      await LicenseService.instance.activateAuthorizedDoctor(
-        nom: nom,
-        prenom: prenom,
-        orderNumber: order,
-        cabinetId: membership['cabinet_id'] as String,
-        cloudUserId: membership['user_id'] as String,
-      );
 
-      // Charger la base locale isolée de CE médecin avant toute synchronisation
-      await _reloadIsolatedCabinetData();
+      if (verified.syncMode == LicenseSyncMode.wifi) {
+        if (kIsWeb) {
+          throw StateError(
+            'Cette licence est en mode Wi-Fi local uniquement : utilisez l’application Android (APK) ou Windows PC sur le Wi-Fi du cabinet.',
+          );
+        }
+        try {
+          await SupabaseSyncService.instance.disconnectAccount();
+        } catch (_) {}
+        await LicenseService.instance.activateAuthorizedDoctor(
+          nom: nom,
+          prenom: prenom,
+          orderNumber: order,
+          cabinetId: verified.cabinetId,
+          cloudUserId: 'WIFI_${verified.cabinetId}',
+          syncMode: LicenseSyncMode.wifi,
+          licenseExpiresAt: verified.expiresAt,
+          wifiSyncKey: verified.wifiSyncKey,
+        );
+        await _reloadIsolatedCabinetData();
+        await LocalWifiSyncService.instance.startIfAllowed();
+      } else if (verified.syncMode == LicenseSyncMode.cloud) {
+        final membership = await SupabaseSyncService.instance.activateDoctorLicense(
+          nom: nom,
+          prenom: prenom,
+          orderNumber: order,
+          license: key,
+        );
+        await LicenseService.instance.activateAuthorizedDoctor(
+          nom: nom,
+          prenom: prenom,
+          orderNumber: order,
+          cabinetId: membership['cabinet_id'] as String,
+          cloudUserId: membership['user_id'] as String,
+          syncMode: LicenseSyncMode.cloud,
+          licenseExpiresAt: verified.expiresAt,
+          wifiSyncKey: verified.wifiSyncKey,
+        );
+        await _reloadIsolatedCabinetData();
+        await SupabaseSyncService.instance.syncStock(actionDescription: 'Activation Médecin');
+      } else {
+        // Mode Mixte (Wi-Fi local + Cloud Supabase)
+        String cloudUserId = 'MIXED_OFFLINE_${verified.cabinetId}';
+        String cabinetId = verified.cabinetId;
+        var cloudConnected = false;
+        try {
+          final membership = await SupabaseSyncService.instance.activateDoctorLicense(
+            nom: nom,
+            prenom: prenom,
+            orderNumber: order,
+            license: key,
+          );
+          cloudUserId = membership['user_id'] as String;
+          cabinetId = membership['cabinet_id'] as String;
+          cloudConnected = true;
+        } on StateError catch (err) {
+          // Si la licence ou le rattachement est explicitement refusé par le serveur, propager l'erreur
+          final msg = err.message.toString();
+          if (kIsWeb ||
+              msg.contains('Licence invalide') ||
+              msg.contains('rattacher la licence') ||
+              msg.contains('Nouvelle licence')) {
+            rethrow;
+          }
+          // Hors-ligne temporaire sur Android/Windows : autoriser l'activation locale pour le Wi-Fi du cabinet
+        } catch (_) {
+          if (kIsWeb) rethrow;
+        }
 
-      // Synchroniser immédiatement avec Supabase Cloud
-      await SupabaseSyncService.instance.syncStock(actionDescription: 'Activation Médecin');
+        await LicenseService.instance.activateAuthorizedDoctor(
+          nom: nom,
+          prenom: prenom,
+          orderNumber: order,
+          cabinetId: cabinetId,
+          cloudUserId: cloudUserId,
+          syncMode: LicenseSyncMode.mixed,
+          licenseExpiresAt: verified.expiresAt,
+          wifiSyncKey: verified.wifiSyncKey,
+        );
+        await _reloadIsolatedCabinetData();
+        if (cloudConnected) {
+          await SupabaseSyncService.instance.syncStock(actionDescription: 'Activation Médecin');
+        }
+        await LocalWifiSyncService.instance.startIfAllowed();
+      }
 
       if (mounted) {
         Navigator.of(context).pushReplacement(
@@ -108,7 +184,8 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _errorMessage = e.toString().replaceAll('Exception: ', ''));
+        final msg = e is StateError ? e.message.toString() : e.toString().replaceAll('Exception: ', '');
+        setState(() => _errorMessage = msg);
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -121,16 +198,37 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
       _errorMessage = null;
     });
     try {
+      final rawSecKey = _secretaryKeyController.text.trim();
+      if (!emailAccount && rawSecKey.startsWith('DPW2.')) {
+        if (kIsWeb) {
+          throw StateError('Une clé secrétaire Wi-Fi (DPW2) s’utilise sur l’application Android ou Windows.');
+        }
+        try {
+          await SupabaseSyncService.instance.disconnectAccount();
+        } catch (_) {}
+        await LicenseService.instance.activateWifiSecretaryKey(rawSecKey);
+        await _reloadIsolatedCabinetData();
+        await LocalWifiSyncService.instance.startIfAllowed();
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const DashboardView()),
+        );
+        return;
+      }
+
       final membership = emailAccount
           ? await CabinetAccountDialog.connect(context, role: 'secretary')
-          : await SupabaseSyncService.instance.activateSecretaryKey(_secretaryKeyController.text.trim());
+          : await SupabaseSyncService.instance.activateSecretaryKey(rawSecKey);
       if (membership == null || !mounted) return;
       await LicenseService.instance.activateAuthorizedSecretary(
         cloudUserId: membership['user_id'] as String,
         cabinetId: membership['cabinet_id'] as String,
         displayName: membership['display_name'] as String,
+        syncMode: LicenseSyncMode.cloud,
       );
       await _reloadIsolatedCabinetData();
+      await SupabaseSyncService.instance.syncStock(actionDescription: 'Connexion Secrétaire');
+      await LocalWifiSyncService.instance.startIfAllowed();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const DashboardView()),
@@ -416,7 +514,7 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Saisissez la clé secrétaire fournie par votre médecin.',
+              'Saisissez la clé fournie par votre médecin (Wi-Fi DPW2… ou Cloud DPS2…).',
               style: TextStyle(fontSize: 13, color: AppColors.slateMedium),
             ),
             const SizedBox(height: 8),
@@ -428,7 +526,10 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
               enableSuggestions: false,
               textInputAction: TextInputAction.go,
               onSubmitted: (_) => _handleSecretarySubmit(),
-              decoration: const InputDecoration(labelText: 'Clé secrétaire'),
+              decoration: const InputDecoration(
+                labelText: 'Clé secrétaire',
+                hintText: 'DPW2… ou DPS2-…',
+              ),
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
