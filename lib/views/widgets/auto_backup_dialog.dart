@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/auto_backup_service.dart';
@@ -170,16 +171,21 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
                               visualDensity: VisualDensity.compact,
                             ),
                             onPressed: () async {
+                              final nav = Navigator.of(context);
                               final messenger = ScaffoldMessenger.of(context);
                               final changed = await AutoBackupService.instance.chooseBackupDirectory(context);
                               if (changed && mounted) {
-                                _loadBackups();
                                 messenger.showSnackBar(
                                   const SnackBar(
                                     content: Text('Dossier de sauvegarde mis à jour !'),
                                     backgroundColor: AppColors.alertValid,
                                   ),
                                 );
+                                if (widget.isFirstLaunch) {
+                                  nav.pop();
+                                } else {
+                                  _loadBackups();
+                                }
                               }
                             },
                             icon: const Icon(Icons.edit_location_alt_rounded, size: 15),
@@ -384,17 +390,9 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
                       ),
                       onPressed: () async {
                         final nav = Navigator.of(context);
-                        final messenger = ScaffoldMessenger.of(context);
                         final service = AutoBackupService.instance;
-                        final saved = await service.triggerAutoBackup();
-                        if (!mounted) return;
-                        if (!saved) {
-                          messenger.showSnackBar(
-                            const SnackBar(content: Text('Impossible de sauvegarder dans le dossier par défaut.')),
-                          );
-                          return;
-                        }
-                        await service.setHasPrompted(true);
+                        await service.acceptDefaultBackupDirectory();
+                        unawaited(service.triggerAutoBackup());
                         if (mounted) nav.pop();
                       },
                       child: const Text('Utiliser le dossier par défaut', maxLines: 1, softWrap: false),

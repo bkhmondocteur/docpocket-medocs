@@ -637,15 +637,18 @@ class LicenseService {
 
   /// Active une session Secrétaire uniquement pour la synchronisation Wi-Fi locale (clé DPW2)
   Future<CabinetSession> activateWifiSecretaryKey(String rawToken) async {
-    final token = rawToken.trim();
-    final parts = token.split('.');
-    if (parts.length != 3 || parts[0] != 'DPW2' || parts[1].isEmpty || parts[2].isEmpty) {
+    final cleaned = rawToken.replaceAll(RegExp(r'\s+'), '');
+    final parts = cleaned.split('.');
+    if (parts.length != 3 || parts[0].toUpperCase() != 'DPW2' || parts[1].isEmpty || parts[2].isEmpty) {
       throw StateError('Clé Wi-Fi secrétaire invalide. Format attendu : DPW2…');
     }
+    final token = 'DPW2.${parts[1]}.${parts[2]}';
 
     final Map<String, dynamic> payload;
+    final Uint8List actualMac;
     try {
       payload = json.decode(utf8.decode(_decodeBase64Url(parts[1]))) as Map<String, dynamic>;
+      actualMac = _decodeBase64Url(parts[2]);
     } catch (_) {
       throw StateError('Clé Wi-Fi secrétaire illisible ou incomplète.');
     }
@@ -661,10 +664,9 @@ class LicenseService {
     }
 
     final expectedMac = Hmac(sha256, utf8.encode(wk))
-        .convert(utf8.encode('${parts[0]}.${parts[1]}'))
+        .convert(utf8.encode('DPW2.${parts[1]}'))
         .bytes
         .sublist(0, 16);
-    final actualMac = _decodeBase64Url(parts[2]);
     if (actualMac.length != expectedMac.length) {
       throw StateError('Clé Wi-Fi secrétaire altérée.');
     }

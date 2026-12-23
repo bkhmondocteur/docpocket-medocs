@@ -56,8 +56,10 @@ class AutoBackupService extends ChangeNotifier {
     if (scope == 'NONE') return;
 
     final prefs = await SharedPreferences.getInstance();
-    _backupDirectoryPath = prefs.getString(_scopedBackupDirKey);
-    _hasPrompted = prefs.getBool(_scopedPromptedKey) ?? false;
+    final savedDir = prefs.getString(_scopedBackupDirKey);
+    _backupDirectoryPath = savedDir;
+    final persistedPrompted = prefs.getBool(_scopedPromptedKey) ?? false;
+    _hasPrompted = persistedPrompted || (savedDir != null && savedDir.trim().isNotEmpty);
 
     // Si aucun dossier n'a été spécifié par l'utilisateur, définir le dossier sécurisé du cabinet
     if (_backupDirectoryPath == null || _backupDirectoryPath!.trim().isEmpty) {
@@ -65,6 +67,25 @@ class AutoBackupService extends ChangeNotifier {
         _backupDirectoryPath = await _storage.getDefaultDirectory();
       } catch (_) {}
     }
+  }
+
+  /// Valide définitivement le dossier par défaut pour le cabinet actif (modifiable plus tard dans les réglages)
+  Future<void> acceptDefaultBackupDirectory() async {
+    final scope = LicenseService.instance.scopedStorageId;
+    if (_backupDirectoryPath == null || _backupDirectoryPath!.trim().isEmpty) {
+      try {
+        _backupDirectoryPath = await _storage.getDefaultDirectory();
+      } catch (_) {}
+    }
+    _hasPrompted = true;
+    final prefs = await SharedPreferences.getInstance();
+    if (scope != 'NONE') {
+      if (_backupDirectoryPath != null && _backupDirectoryPath!.trim().isNotEmpty) {
+        await prefs.setString(_scopedBackupDirKey, _backupDirectoryPath!.trim());
+      }
+      await prefs.setBool(_scopedPromptedKey, true);
+    }
+    notifyListeners();
   }
 
   /// Enregistre que la suggestion a été présentée

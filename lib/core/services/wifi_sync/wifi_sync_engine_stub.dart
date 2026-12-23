@@ -31,6 +31,9 @@ class _WifiSyncEngineStub implements WifiSyncEngine {
   Future<void> sendDiscoveryBeacon() async {}
 
   @override
+  Future<int> scanLocalSubnet() async => 0;
+
+  @override
   Future<bool> syncWithEndpoint({
     required String ipAddress,
     required int port,

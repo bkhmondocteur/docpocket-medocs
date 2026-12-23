@@ -28,5 +28,6 @@ abstract class WifiSyncEngine {
 
   Future<void> stop();
   Future<void> sendDiscoveryBeacon();
+  Future<int> scanLocalSubnet();
   Future<bool> syncWithEndpoint({required String ipAddress, required int port, String? actionDescription});
 }

@@ -38,6 +38,9 @@ class LocalWifiSyncService {
   String _lastMessage = 'Wi-Fi local inactif';
   DateTime? _lastSyncTime;
   Future<bool>? _pendingSync;
+  bool _resyncQueued = false;
+  String? _queuedAction;
+  int _beaconTick = 0;
   bool _isStopping = false;
 
   bool get isSupported => !kIsWeb && _engine.isSupported;
@@ -175,25 +178,35 @@ class LocalWifiSyncService {
       'Wi-Fi prêt — en recherche d’appareils du cabinet',
     );
 
-    // Annonce immédiate + relance périodique toutes les 4 secondes
+    // Annonce immédiate + scan du sous-réseau Wi-Fi + relance périodique toutes les 3 secondes
     await _engine.sendDiscoveryBeacon();
+    unawaited(_engine.scanLocalSubnet());
     await syncWithAllPeers(actionDescription: 'Reconnexion Wi-Fi');
 
+    _beaconTick = 0;
     _beaconTimer?.cancel();
-    _beaconTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+    _beaconTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       if (_isStopping || !LicenseService.instance.isAuthenticated) return;
+      _beaconTick++;
       // Nettoyer les pairs inactifs depuis > 30s (sauf manuels)
       final cutoff = DateTime.now().subtract(const Duration(seconds: 30));
       _peers.removeWhere((_, p) => !p.isManual && p.lastSeenAt.isBefore(cutoff));
       await _engine.sendDiscoveryBeacon();
-      if (_peers.isEmpty && _manualEndpoints.isEmpty && _status != WifiSyncStatus.syncing) {
-        _emitStatus(WifiSyncStatus.noPeers, 'Aucun autre appareil du cabinet détecté sur le Wi-Fi');
+      if (_peers.isEmpty && _manualEndpoints.isEmpty) {
+        if (_beaconTick % 6 == 0) {
+          unawaited(_engine.scanLocalSubnet());
+        }
+        if (_status != WifiSyncStatus.syncing) {
+          _emitStatus(WifiSyncStatus.noPeers, 'Aucun autre appareil du cabinet détecté sur le Wi-Fi');
+        }
       }
     });
   }
 
   Future<void> stop() async {
     _isStopping = true;
+    _resyncQueued = false;
+    _queuedAction = null;
     _beaconTimer?.cancel();
     _beaconTimer = null;
     _peers.clear();
@@ -250,6 +263,9 @@ class LocalWifiSyncService {
   Future<void> notifyLocalMutation({String? actionDescription}) async {
     if (!LicenseService.instance.allowsWifiSync || !_engine.isRunning) return;
     await _engine.sendDiscoveryBeacon();
+    if (_peers.isEmpty && _manualEndpoints.isEmpty) {
+      await _engine.scanLocalSubnet();
+    }
     await syncWithAllPeers(actionDescription: actionDescription ?? 'Mise à jour instantanée Wi-Fi');
   }
 
@@ -257,11 +273,23 @@ class LocalWifiSyncService {
   Future<bool> syncWithAllPeers({String? actionDescription}) {
     if (_isStopping || !LicenseService.instance.allowsWifiSync) return Future.value(false);
     final pending = _pendingSync;
-    if (pending != null) return pending;
+    if (pending != null) {
+      _resyncQueued = true;
+      _queuedAction = actionDescription ?? _queuedAction;
+      return pending;
+    }
 
     final task = _runSyncAll(actionDescription: actionDescription);
     _pendingSync = task;
-    return task.whenComplete(() => _pendingSync = null);
+    return task.whenComplete(() {
+      _pendingSync = null;
+      if (_resyncQueued && !_isStopping && LicenseService.instance.allowsWifiSync) {
+        final nextAction = _queuedAction;
+        _resyncQueued = false;
+        _queuedAction = null;
+        unawaited(syncWithAllPeers(actionDescription: nextAction));
+      }
+    });
   }
 
   Future<bool> _runSyncAll({String? actionDescription}) async {

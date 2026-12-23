@@ -16,6 +16,7 @@ class _WifiSyncEngineIo implements WifiSyncEngine {
   RawDatagramSocket? _udpSocket;
   StreamSubscription<RawSocketEvent>? _udpSub;
   List<String> _localIps = [];
+  bool _isScanning = false;
 
   WifiAuthIdentitySupplier? _identitySupplier;
   WifiRevisionSupplier? _revisionSupplier;
@@ -149,6 +150,36 @@ class _WifiSyncEngineIo implements WifiSyncEngine {
     return diff == 0;
   }
 
+  List<int> _buildBeaconPacket({
+    required ({
+      String deviceId,
+      String cabinetId,
+      String wifiSyncKey,
+      String displayName,
+      String roleLabel,
+    }) id,
+    required int httpPort,
+    bool isReply = false,
+  }) {
+    final cabTag = _cabinetTag(id.cabinetId, id.wifiSyncKey);
+    final rev = _revisionSupplier?.call() ?? '';
+    final ts = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final sig = _sign(id.wifiSyncKey, '${id.deviceId}|$cabTag|$httpPort|$rev|$ts');
+
+    return utf8.encode(json.encode({
+      'v': 1,
+      'dev': id.deviceId,
+      'cabTag': cabTag,
+      'port': httpPort,
+      'role': id.roleLabel,
+      'name': id.displayName,
+      'rev': rev,
+      'ts': ts,
+      'sig': sig,
+      if (isReply) 'reply': true,
+    }));
+  }
+
   @override
   Future<void> sendDiscoveryBeacon() async {
     final socket = _udpSocket;
@@ -157,22 +188,7 @@ class _WifiSyncEngineIo implements WifiSyncEngine {
     if (socket == null || server == null || id == null || id.wifiSyncKey.isEmpty) return;
 
     await _refreshLocalIps();
-    final cabTag = _cabinetTag(id.cabinetId, id.wifiSyncKey);
-    final rev = _revisionSupplier?.call() ?? '';
-    final ts = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final sig = _sign(id.wifiSyncKey, '${id.deviceId}|$cabTag|${server.port}|$rev|$ts');
-
-    final packet = utf8.encode(json.encode({
-      'v': 1,
-      'dev': id.deviceId,
-      'cabTag': cabTag,
-      'port': server.port,
-      'role': id.roleLabel,
-      'name': id.displayName,
-      'rev': rev,
-      'ts': ts,
-      'sig': sig,
-    }));
+    final packet = _buildBeaconPacket(id: id, httpPort: server.port);
 
     final targets = <InternetAddress>{
       InternetAddress('255.255.255.255'),
@@ -188,6 +204,107 @@ class _WifiSyncEngineIo implements WifiSyncEngine {
       try {
         socket.send(packet, target, discoveryPort);
       } catch (_) {}
+    }
+  }
+
+  @override
+  Future<int> scanLocalSubnet() async {
+    if (_isScanning) return 0;
+    final server = _server;
+    final id = _identitySupplier?.call();
+    if (server == null || id == null || id.wifiSyncKey.isEmpty) return 0;
+
+    _isScanning = true;
+    var foundCount = 0;
+    try {
+      await _refreshLocalIps();
+      final ownIps = _localIps.toSet();
+      final candidates = <String>[];
+      final seenPrefixes = <String>{};
+
+      for (final ip in _localIps) {
+        final parts = ip.split('.');
+        if (parts.length != 4) continue;
+        final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
+        if (!seenPrefixes.add(prefix)) continue;
+        for (var host = 1; host <= 254; host++) {
+          final targetIp = '$prefix.$host';
+          if (!ownIps.contains(targetIp)) {
+            candidates.add(targetIp);
+          }
+        }
+      }
+
+      const batchSize = 32;
+      for (var i = 0; i < candidates.length; i += batchSize) {
+        if (_server == null) break;
+        final end = (i + batchSize < candidates.length) ? i + batchSize : candidates.length;
+        final batch = candidates.sublist(i, end);
+        final results = await Future.wait(
+          batch.map((ip) => _probePeerEndpoint(ip, preferredHttpPort)),
+        );
+        for (final ok in results) {
+          if (ok) foundCount++;
+        }
+      }
+    } catch (_) {
+    } finally {
+      _isScanning = false;
+    }
+    return foundCount;
+  }
+
+  Future<bool> _probePeerEndpoint(String ipAddress, int port) async {
+    final id = _identitySupplier?.call();
+    if (id == null || id.wifiSyncKey.isEmpty || _server == null) return false;
+
+    final client = HttpClient()..connectionTimeout = const Duration(milliseconds: 350);
+    try {
+      final cabTag = _cabinetTag(id.cabinetId, id.wifiSyncKey);
+      final ts = (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
+      final sig = _sign(id.wifiSyncKey, 'DISC|$cabTag|$ts');
+
+      final req = await client.get(ipAddress, port, '/v1/discover');
+      req.headers.set('x-docpocket-cabtag', cabTag);
+      req.headers.set('x-docpocket-ts', ts);
+      req.headers.set('x-docpocket-sig', sig);
+
+      final resp = await req.close().timeout(const Duration(milliseconds: 650));
+      if (resp.statusCode != HttpStatus.ok) return false;
+
+      final body = await utf8.decoder.bind(resp).join();
+      final map = json.decode(body) as Map<String, dynamic>;
+      final respTag = map['cabTag']?.toString() ?? '';
+      final respTs = map['ts']?.toString() ?? '';
+      final peerDeviceId = map['deviceId']?.toString() ?? '';
+      final peerPort = (map['httpPort'] as num?)?.toInt() ?? port;
+      final peerRev = map['revision']?.toString() ?? '';
+      final respSig = map['sig']?.toString() ?? '';
+
+      if (peerDeviceId.isEmpty || peerDeviceId == id.deviceId) return false;
+      if (!_constTimeEquals(respTag, cabTag)) return false;
+      final expectedSig = _sign(
+        id.wifiSyncKey,
+        'DISCRESP|$respTag|$respTs|$peerDeviceId|$peerPort|$peerRev',
+      );
+      if (!_constTimeEquals(respSig, expectedSig)) return false;
+
+      _onPeerDiscovered?.call(
+        WifiPeerInfo(
+          deviceId: peerDeviceId,
+          displayName: map['displayName']?.toString() ?? 'Poste DocPocket',
+          roleLabel: map['role']?.toString() ?? 'Cabinet',
+          ipAddress: ipAddress,
+          port: peerPort,
+          lastRevision: peerRev,
+          lastSeenAt: DateTime.now(),
+        ),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
     }
   }
 
@@ -222,6 +339,18 @@ class _WifiSyncEngineIo implements WifiSyncEngine {
       final expectedSig = _sign(id.wifiSyncKey, '$dev|$cabTag|$port|$rev|$ts');
       if (!_constTimeEquals(sig, expectedSig)) return;
 
+      // Répondre immédiatement en unicast pour une détection instantanée dans les deux sens
+      if (map['reply'] != true && _udpSocket != null && _server != null) {
+        try {
+          final replyPacket = _buildBeaconPacket(
+            id: id,
+            httpPort: _server!.port,
+            isReply: true,
+          );
+          _udpSocket!.send(replyPacket, datagram.address, discoveryPort);
+        } catch (_) {}
+      }
+
       _onPeerDiscovered?.call(
         WifiPeerInfo(
           deviceId: dev,
@@ -251,6 +380,49 @@ class _WifiSyncEngineIo implements WifiSyncEngine {
     final expectedTag = _cabinetTag(id.cabinetId, id.wifiSyncKey);
 
     try {
+      if (request.method == 'GET' && request.uri.path == '/v1/discover') {
+        final reqCabTag = request.headers.value('x-docpocket-cabtag') ?? '';
+        final reqTsStr = request.headers.value('x-docpocket-ts') ?? '';
+        final reqSig = request.headers.value('x-docpocket-sig') ?? '';
+        final reqTs = int.tryParse(reqTsStr);
+        final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        final expectedSig = _sign(id.wifiSyncKey, 'DISC|$reqCabTag|$reqTsStr');
+
+        if (!_constTimeEquals(reqCabTag, expectedTag) ||
+            reqTs == null ||
+            (nowSec - reqTs).abs() > 300 ||
+            !_constTimeEquals(reqSig, expectedSig)) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(json.encode({'error': 'forbidden'}));
+          await res.close();
+          return;
+        }
+
+        final myRev = _revisionSupplier?.call() ?? '';
+        final myPort = _server?.port ?? preferredHttpPort;
+        final respTs = (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
+        final respSig = _sign(
+          id.wifiSyncKey,
+          'DISCRESP|$expectedTag|$respTs|${id.deviceId}|$myPort|$myRev',
+        );
+
+        res.statusCode = HttpStatus.ok;
+        res.write(
+          json.encode({
+            'cabTag': expectedTag,
+            'ts': respTs,
+            'deviceId': id.deviceId,
+            'displayName': id.displayName,
+            'role': id.roleLabel,
+            'httpPort': myPort,
+            'revision': myRev,
+            'sig': respSig,
+          }),
+        );
+        await res.close();
+        return;
+      }
+
       if (request.method == 'POST' && request.uri.path == '/v1/sync') {
         final bodyStr = await utf8.decoder.bind(request).join();
         final reqCabTag = request.headers.value('x-docpocket-cabtag') ?? '';

@@ -120,4 +120,34 @@ void main() {
     // La plus ancienne restante doit être 3 (les 1 et 2 ont été supprimées par rotation FIFO)
     expect(remaining.last.filename, equals('docpocket_backup_20261121_070003.json'));
   });
+
+  test('Valider le dossier par défaut mémorise le choix et ne redemande plus au redémarrage', () async {
+    SharedPreferences.setMockInitialValues({});
+    final licenses = LicenseService.instance;
+    const name = 'BEN KHALIFA';
+    const firstName = 'Hamed';
+    const orderNumber = '12052';
+    await licenses.verifyAndActivateDoctor(
+      nom: name,
+      prenom: firstName,
+      orderNumber: orderNumber,
+      licenseKey: LicenseService.generateLicenseKey(
+        nom: name,
+        prenom: firstName,
+        orderNumber: orderNumber,
+      ),
+    );
+    addTearDown(licenses.logout);
+
+    final service = AutoBackupService.instance;
+    await service.reloadForActiveCabinet();
+    expect(service.hasPromptedForBackup, isFalse);
+
+    await service.acceptDefaultBackupDirectory();
+    expect(service.hasPromptedForBackup, isTrue);
+
+    // Simule une réouverture complète de l'application
+    await service.reloadForActiveCabinet();
+    expect(service.hasPromptedForBackup, isTrue);
+  });
 }

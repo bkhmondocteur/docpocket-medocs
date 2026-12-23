@@ -198,8 +198,8 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
       _errorMessage = null;
     });
     try {
-      final rawSecKey = _secretaryKeyController.text.trim();
-      if (!emailAccount && rawSecKey.startsWith('DPW2.')) {
+      final rawSecKey = _secretaryKeyController.text.replaceAll(RegExp(r'\s+'), '');
+      if (!emailAccount && rawSecKey.toUpperCase().startsWith('DPW2.')) {
         if (kIsWeb) {
           throw StateError('Une clé secrétaire Wi-Fi (DPW2) s’utilise sur l’application Android ou Windows.');
         }
