@@ -16,6 +16,7 @@ class AutoBackupService extends ChangeNotifier {
 
   static const String _prefKeyBackupDir = 'docpocket_backup_directory_path';
   static const String _prefKeyPrompted = 'docpocket_backup_has_prompted_v2';
+  static const String _prefKeyPromptedGlobal = 'docpocket_backup_has_prompted_global_v2';
   static const int maxBackups = 5;
 
   final BackupStorage _storage = getPlatformBackupStorage();
@@ -58,13 +59,26 @@ class AutoBackupService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final savedDir = prefs.getString(_scopedBackupDirKey);
     _backupDirectoryPath = savedDir;
-    final persistedPrompted = prefs.getBool(_scopedPromptedKey) ?? false;
+    final persistedPrompted = (prefs.getBool(_scopedPromptedKey) ?? false) ||
+        (prefs.getBool(_prefKeyPromptedGlobal) ?? false);
     _hasPrompted = persistedPrompted || (savedDir != null && savedDir.trim().isNotEmpty);
 
     // Si aucun dossier n'a été spécifié par l'utilisateur, définir le dossier sécurisé du cabinet
     if (_backupDirectoryPath == null || _backupDirectoryPath!.trim().isEmpty) {
       try {
         _backupDirectoryPath = await _storage.getDefaultDirectory();
+      } catch (_) {}
+    }
+
+    // Si des sauvegardes existent déjà dans le dossier par défaut, ne plus afficher la fenêtre au démarrage
+    if (!_hasPrompted && _backupDirectoryPath != null && _backupDirectoryPath!.trim().isNotEmpty) {
+      try {
+        final existing = await _storage.listBackupFiles(_backupDirectoryPath!);
+        if (existing.isNotEmpty) {
+          _hasPrompted = true;
+          await prefs.setBool(_scopedPromptedKey, true);
+          await prefs.setBool(_prefKeyPromptedGlobal, true);
+        }
       } catch (_) {}
     }
   }
@@ -79,6 +93,7 @@ class AutoBackupService extends ChangeNotifier {
     }
     _hasPrompted = true;
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefKeyPromptedGlobal, true);
     if (scope != 'NONE') {
       if (_backupDirectoryPath != null && _backupDirectoryPath!.trim().isNotEmpty) {
         await prefs.setString(_scopedBackupDirKey, _backupDirectoryPath!.trim());
@@ -93,6 +108,9 @@ class AutoBackupService extends ChangeNotifier {
     _hasPrompted = value;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_scopedPromptedKey, value);
+    if (value) {
+      await prefs.setBool(_prefKeyPromptedGlobal, true);
+    }
     notifyListeners();
   }
 
