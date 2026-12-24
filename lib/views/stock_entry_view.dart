@@ -5,11 +5,13 @@ import '../../core/parsers/gs1_datamatrix_parser.dart';
 import '../../core/database/database_service.dart';
 import '../../core/services/barcode_hardware_listener.dart';
 import '../../core/services/medicines_catalog_service.dart';
+import '../../core/services/nfc_remise_service.dart';
 import '../../models/medicine.dart';
 import 'widgets/big_touch_button.dart';
 import 'widgets/camera_scanner_modal.dart';
 import 'widgets/create_custom_medicine_dialog.dart';
 import 'widgets/medicine_catalog_picker.dart';
+import 'widgets/remise_reception_dialog.dart';
 
 /// Écran Entrée en Stock (Réception)
 /// Affichage épuré : SEULEMENT Nom Commercial, Forme et Boîte/Flacon
@@ -86,6 +88,15 @@ class _StockEntryViewState extends State<StockEntryView> {
   }
 
   Future<void> _processBarcode(String rawBarcode) async {
+    if (NfcRemiseService.isLaboPocketRemise(rawBarcode)) {
+      if (!mounted) return;
+      final ok = await RemiseReceptionDialog.show(context, rawBarcode, sourceLabel: 'QR Code');
+      if (ok == true && mounted) {
+        Navigator.of(context).pop(true);
+      }
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     final prevCip = _cipController.text.trim();

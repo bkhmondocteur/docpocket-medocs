@@ -36,9 +36,9 @@ class AppUpdateService {
 
   static const String currentVersion = String.fromEnvironment(
     'DOCPOCKET_VERSION',
-    defaultValue: '1.0.17',
+    defaultValue: '1.0.19',
   );
-  static const int currentBuildNumber = 17;
+  static const int currentBuildNumber = 19;
 
   static const String githubOwner = 'bkhmondocteur';
   static const String githubRepo = 'docpocket-medocs';

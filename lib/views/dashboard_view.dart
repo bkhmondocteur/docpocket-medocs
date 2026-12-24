@@ -22,12 +22,14 @@ import 'widgets/expiry_notifications_dialog.dart';
 import 'widgets/scanner_banner_widget.dart';
 import 'widgets/secretary_management_dialog.dart';
 import 'widgets/cloud_sync_dialog.dart';
+import 'widgets/remise_reception_dialog.dart';
 import 'widgets/wifi_sync_dialog.dart';
 import 'welcome_auth_view.dart';
 import '../../models/cabinet_auth.dart';
 import '../../core/services/auto_backup_service.dart';
 import '../../core/services/expiry_notification_service.dart';
 import '../../core/services/medicines_catalog_service.dart';
+import '../../core/services/nfc_remise_service.dart';
 import '../../core/services/license_service.dart';
 import '../../core/services/local_wifi_sync_service.dart';
 import '../../core/services/supabase_sync_service.dart';
@@ -189,11 +191,23 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
 
   void _onGlobalBarcodeScanned(String rawBarcode) {
     if (!mounted) return;
+    if (NfcRemiseService.isLaboPocketRemise(rawBarcode)) {
+      RemiseReceptionDialog.show(context, rawBarcode, sourceLabel: 'QR Code').then((ok) {
+        if (ok == true) _loadData();
+      });
+      return;
+    }
     // Si la douchette scanne depuis l'écran principal, ouvrir la sélection rapide
     _showQuickScanDialog(rawBarcode);
   }
 
   void _showQuickScanDialog(String barcode) {
+    if (NfcRemiseService.isLaboPocketRemise(barcode)) {
+      RemiseReceptionDialog.show(context, barcode, sourceLabel: 'QR Code').then((ok) {
+        if (ok == true) _loadData();
+      });
+      return;
+    }
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -622,6 +636,18 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
               },
             ),
           ),
+          IconButton(
+            icon: const Icon(Icons.nfc_rounded, color: AppColors.primaryBlue, size: 21),
+            tooltip: 'Recevoir remise LaboPocket (NFC / QR)',
+            visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            onPressed: () {
+              RemiseReceiveHubDialog.show(context).then((ok) {
+                if (ok == true) _loadData();
+              });
+            },
+          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert_rounded, color: AppColors.slateDark, size: 21),
             tooltip: 'Menu & Outils',
@@ -662,6 +688,11 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
                   break;
                 case 'pdf_alerts':
                   PdfReportService.printAlertsReport(_allMedicines);
+                  break;
+                case 'receive_nfc_qr':
+                  RemiseReceiveHubDialog.show(context).then((ok) {
+                    if (ok == true) _loadData();
+                  });
                   break;
                 case 'catalog':
                   MedicineCatalogPickerDialog.show(context);
@@ -715,6 +746,7 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
               const PopupMenuDivider(),
               _menuItem('pdf_inventory', Icons.picture_as_pdf_rounded, AppColors.primaryBlue, 'Imprimer Rapport de Stock (PDF)'),
               _menuItem('pdf_alerts', Icons.warning_amber_rounded, AppColors.alertExpired, 'Imprimer Alertes Péremptions (PDF)'),
+              _menuItem('receive_nfc_qr', Icons.nfc_rounded, AppColors.primaryBlue, 'Recevoir Délégué (NFC / QR)'),
               _menuItem('catalog', Icons.menu_book_rounded, AppColors.primaryDark, 'Dictionnaire Médicaments (5 063)'),
               _menuItem('custom_med', Icons.playlist_add_rounded, AppColors.primaryBlue, 'Ajouter médicament hors base'),
               const PopupMenuDivider(),
@@ -815,6 +847,28 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.primaryDark,
+                          side: BorderSide(color: AppColors.primaryBlue.withValues(alpha: 0.3)),
+                          backgroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: () {
+                          RemiseReceiveHubDialog.show(context).then((ok) {
+                            if (ok == true) _loadData();
+                          });
+                        },
+                        icon: const Icon(Icons.nfc_rounded, color: AppColors.primaryBlue, size: 20),
+                        label: const Text(
+                          'Recevoir Délégué (NFC / QR)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
                       ),
                       const SizedBox(height: 14),
 
