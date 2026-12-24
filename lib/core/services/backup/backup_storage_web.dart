@@ -1,11 +1,16 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../license_service.dart';
 import 'backup_storage_interface.dart';
 
 BackupStorage getBackupStorage() => BackupStorageWeb();
 
 class BackupStorageWeb implements BackupStorage {
   static const String _webBackupsKey = 'docpocket_web_backups_metadata';
+
+  String get _scope => LicenseService.instance.scopedStorageId;
+  String get _scopedMetaKey => '${_webBackupsKey}_$_scope';
+  String _scopedContentKey(String filename) => 'web_backup_content_${_scope}_$filename';
 
   @override
   bool get isFileSystemSupported => false;
@@ -28,7 +33,7 @@ class BackupStorageWeb implements BackupStorage {
       'date': DateTime.now().toIso8601String(),
       'size': utf8.encode(content).length,
     });
-    await prefs.setString('web_backup_content_$filename', content);
+    await prefs.setString(_scopedContentKey(filename), content);
 
     for (final b in existing) {
       rawList.add({
@@ -43,18 +48,22 @@ class BackupStorageWeb implements BackupStorage {
     if (rawList.length > 5) {
       for (int i = 5; i < rawList.length; i++) {
         final oldFile = rawList[i]['filename'] as String;
-        await prefs.remove('web_backup_content_$oldFile');
+        await prefs.remove(_scopedContentKey(oldFile));
       }
       rawList.removeRange(5, rawList.length);
     }
 
-    await prefs.setString(_webBackupsKey, json.encode(rawList));
+    await prefs.setString(_scopedMetaKey, json.encode(rawList));
   }
 
   @override
   Future<List<BackupFileInfo>> listBackupFiles(String dirPath) async {
     final prefs = await SharedPreferences.getInstance();
-    final jsonStr = prefs.getString(_webBackupsKey);
+    var jsonStr = prefs.getString(_scopedMetaKey);
+    if ((jsonStr == null || jsonStr.isEmpty) &&
+        LicenseService.instance.isLegacyOwnerForActiveCabinet) {
+      jsonStr = prefs.getString(_webBackupsKey);
+    }
     if (jsonStr == null || jsonStr.isEmpty) return [];
 
     try {
@@ -79,7 +88,7 @@ class BackupStorageWeb implements BackupStorage {
   @override
   Future<void> deleteBackupFile(String filePath) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('web_backup_content_$filePath');
+    await prefs.remove(_scopedContentKey(filePath));
     final files = await listBackupFiles('');
     files.removeWhere((f) => f.path == filePath || f.filename == filePath);
     final meta = files.map((f) => {
@@ -88,12 +97,17 @@ class BackupStorageWeb implements BackupStorage {
       'date': f.date.toIso8601String(),
       'size': f.sizeBytes,
     }).toList();
-    await prefs.setString(_webBackupsKey, json.encode(meta));
+    await prefs.setString(_scopedMetaKey, json.encode(meta));
   }
 
   @override
   Future<String> readBackupFile(String filePath) async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('web_backup_content_$filePath') ?? '';
+    final scopedContent = prefs.getString(_scopedContentKey(filePath));
+    if (scopedContent != null && scopedContent.isNotEmpty) return scopedContent;
+    if (LicenseService.instance.isLegacyOwnerForActiveCabinet) {
+      return prefs.getString('web_backup_content_$filePath') ?? '';
+    }
+    return '';
   }
 }

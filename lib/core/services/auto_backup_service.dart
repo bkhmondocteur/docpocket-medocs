@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/database_service.dart';
+import 'license_service.dart';
 import 'backup/backup_storage.dart';
 import 'backup/backup_storage_interface.dart';
 
@@ -32,13 +33,40 @@ class AutoBackupService extends ChangeNotifier {
   String? get lastBackupFilename => _lastBackupFilename;
   bool get isBackingUp => _isBackingUp;
 
-  /// Initialise le service et charge la configuration
-  Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    _backupDirectoryPath = prefs.getString(_prefKeyBackupDir);
-    _hasPrompted = prefs.getBool(_prefKeyPrompted) ?? false;
+  String get _scopedBackupDirKey => '${_prefKeyBackupDir}_${LicenseService.instance.scopedStorageId}';
+  String get _scopedPromptedKey => '${_prefKeyPrompted}_${LicenseService.instance.scopedStorageId}';
 
-    // Si aucun dossier n'a été spécifié par l'utilisateur, définir le dossier sécurisé par défaut
+  /// Réinitialise l'état en mémoire lors d'une déconnexion / changement de cabinet
+  void clearMemoryState() {
+    _backupDirectoryPath = null;
+    _hasPrompted = false;
+    _lastBackupTime = null;
+    _lastBackupFilename = null;
+  }
+
+  /// Recharge la configuration de sauvegarde pour le cabinet actif
+  Future<void> reloadForActiveCabinet() async {
+    clearMemoryState();
+    await init();
+  }
+
+  /// Initialise le service et charge la configuration cloisonnée par cabinet
+  Future<void> init() async {
+    final scope = LicenseService.instance.scopedStorageId;
+    if (scope == 'NONE') return;
+
+    final prefs = await SharedPreferences.getInstance();
+    _backupDirectoryPath = prefs.getString(_scopedBackupDirKey);
+    _hasPrompted = prefs.getBool(_scopedPromptedKey) ?? false;
+
+    if (!prefs.containsKey(_scopedPromptedKey) &&
+        LicenseService.instance.isLegacyOwnerForActiveCabinet &&
+        prefs.containsKey(_prefKeyPrompted)) {
+      _hasPrompted = prefs.getBool(_prefKeyPrompted) ?? false;
+      await prefs.setBool(_scopedPromptedKey, _hasPrompted);
+    }
+
+    // Si aucun dossier n'a été spécifié par l'utilisateur, définir le dossier sécurisé du cabinet
     if (_backupDirectoryPath == null || _backupDirectoryPath!.trim().isEmpty) {
       try {
         _backupDirectoryPath = await _storage.getDefaultDirectory();
@@ -50,7 +78,7 @@ class AutoBackupService extends ChangeNotifier {
   Future<void> setHasPrompted(bool value) async {
     _hasPrompted = value;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_prefKeyPrompted, value);
+    await prefs.setBool(_scopedPromptedKey, value);
     notifyListeners();
   }
 
@@ -71,7 +99,7 @@ class AutoBackupService extends ChangeNotifier {
     if (selected != null && selected.trim().isNotEmpty) {
       _backupDirectoryPath = selected.trim();
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefKeyBackupDir, _backupDirectoryPath!);
+      await prefs.setString(_scopedBackupDirKey, _backupDirectoryPath!);
       await setHasPrompted(true);
 
       // Exécuter immédiatement une sauvegarde pour initialiser le dossier
@@ -85,6 +113,7 @@ class AutoBackupService extends ChangeNotifier {
   /// Déclenche la sauvegarde automatique avec rotation stricte sur 5 fichiers
   Future<void> triggerAutoBackup() async {
     if (_isBackingUp) return;
+    if (LicenseService.instance.scopedStorageId == 'NONE') return;
     _isBackingUp = true;
 
     try {

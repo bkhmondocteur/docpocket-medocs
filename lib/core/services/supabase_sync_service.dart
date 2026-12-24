@@ -112,12 +112,22 @@ class SupabaseSyncService {
     _syncStatusController.add(newStatus);
   }
 
+  /// Réinitialise l'état d'affichage de synchronisation (lors d'une déconnexion)
+  void resetSyncState() {
+    _setStatus(SyncStatus.idle, 'En attente de connexion');
+    _lastSyncTime = null;
+  }
+
   /// Synchronise le stock du cabinet :
   /// 1. Télécharge et fusionne les dernières modifications distantes
   /// 2. Pousse l'état unifié local vers Supabase
   Future<bool> syncStock({String? actionDescription}) async {
     if (!isConfigured) {
       _setStatus(SyncStatus.idle, 'Supabase non configuré');
+      return false;
+    }
+    if (!LicenseService.instance.isAuthenticated) {
+      _setStatus(SyncStatus.idle, 'Session non authentifiée');
       return false;
     }
 

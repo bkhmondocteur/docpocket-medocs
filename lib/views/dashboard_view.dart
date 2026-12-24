@@ -28,8 +28,10 @@ import 'welcome_auth_view.dart';
 import '../../core/services/auto_backup_service.dart';
 import '../../core/services/expiry_notification_service.dart';
 import '../../core/services/medicines_catalog_service.dart';
+import '../../core/services/nfc_remise_service.dart';
 import '../../core/services/license_service.dart';
 import '../../core/services/supabase_sync_service.dart';
+import 'widgets/remise_reception_dialog.dart';
 
 /// Tableau de Bord principal de DocPocket Medocs
 class DashboardView extends StatefulWidget {
@@ -165,11 +167,23 @@ class _DashboardViewState extends State<DashboardView> {
 
   void _onGlobalBarcodeScanned(String rawBarcode) {
     if (!mounted) return;
+    if (NfcRemiseService.isLaboPocketRemise(rawBarcode)) {
+      RemiseReceptionDialog.show(context, rawBarcode, sourceLabel: 'QR Code').then((ok) {
+        if (ok == true) _loadData();
+      });
+      return;
+    }
     // Si la douchette scanne depuis l'écran principal, ouvrir la sélection rapide
     _showQuickScanDialog(rawBarcode);
   }
 
   void _showQuickScanDialog(String barcode) {
+    if (NfcRemiseService.isLaboPocketRemise(barcode)) {
+      RemiseReceptionDialog.show(context, barcode, sourceLabel: 'QR Code').then((ok) {
+        if (ok == true) _loadData();
+      });
+      return;
+    }
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -409,6 +423,11 @@ class _DashboardViewState extends State<DashboardView> {
 
     if (confirm == true && mounted) {
       await LicenseService.instance.logout();
+      // Vider toute donnée du cabinet en mémoire pour qu'aucun autre médecin n'y accède
+      DatabaseService.instance.clearMemoryState();
+      MedicinesCatalogService.instance.clearMemoryState();
+      AutoBackupService.instance.clearMemoryState();
+      SupabaseSyncService.instance.resetSyncState();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const WelcomeAuthView()),
@@ -546,6 +565,18 @@ class _DashboardViewState extends State<DashboardView> {
               },
             ),
           ),
+          IconButton(
+            icon: const Icon(Icons.nfc_rounded, color: AppColors.primaryBlue, size: 21),
+            tooltip: 'Recevoir remise LaboPocket (NFC / QR)',
+            visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            onPressed: () {
+              RemiseReceiveHubDialog.show(context).then((ok) {
+                if (ok == true) _loadData();
+              });
+            },
+          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert_rounded, color: AppColors.slateDark, size: 21),
             tooltip: 'Menu & Outils',
@@ -586,6 +617,11 @@ class _DashboardViewState extends State<DashboardView> {
                   break;
                 case 'catalog':
                   MedicineCatalogPickerDialog.show(context);
+                  break;
+                case 'receive_nfc_qr':
+                  RemiseReceiveHubDialog.show(context).then((ok) {
+                    if (ok == true) _loadData();
+                  });
                   break;
                 case 'custom_med':
                   CreateCustomMedicineDialog.show(context);
@@ -693,6 +729,16 @@ class _DashboardViewState extends State<DashboardView> {
                     Icon(Icons.warning_amber_rounded, color: AppColors.alertExpired),
                     SizedBox(width: 10),
                     Text('Imprimer Alertes Péremptions (PDF)'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'receive_nfc_qr',
+                child: Row(
+                  children: [
+                    Icon(Icons.nfc_rounded, color: AppColors.primaryBlue),
+                    SizedBox(width: 10),
+                    Text('Recevoir Délégué (NFC / QR)'),
                   ],
                 ),
               ),
@@ -821,6 +867,26 @@ class _DashboardViewState extends State<DashboardView> {
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primaryDark,
+                      side: BorderSide(color: AppColors.primaryBlue.withValues(alpha: 0.35)),
+                      backgroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: () {
+                      RemiseReceiveHubDialog.show(context).then((ok) {
+                        if (ok == true) _loadData();
+                      });
+                    },
+                    icon: const Icon(Icons.nfc_rounded, color: AppColors.primaryBlue),
+                    label: const Text(
+                      'Recevoir du Délégué par NFC ou QR Code (LaboPocket Pro)',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                    ),
                   ),
                   const SizedBox(height: 14),
 
