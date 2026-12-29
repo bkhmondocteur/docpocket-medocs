@@ -635,13 +635,13 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
         backgroundColor: Colors.white,
         elevation: 0.5,
         shadowColor: Colors.black.withValues(alpha: 0.08),
-        leadingWidth: 48,
+        leadingWidth: 44,
         leading: Padding(
-          padding: const EdgeInsets.only(left: 10),
+          padding: const EdgeInsets.only(left: 8),
           child: Center(
             child: Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
@@ -674,27 +674,35 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'DocPocket Médocs',
-              style: TextStyle(
-                color: AppColors.slateDark,
-                fontWeight: FontWeight.w800,
-                fontSize: 16,
-                letterSpacing: -0.3,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: const Text(
+                'DocPocket Médocs',
+                style: TextStyle(
+                  color: AppColors.slateDark,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15.5,
+                  letterSpacing: -0.3,
+                ),
+                maxLines: 1,
+                softWrap: false,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 1),
-            Text(
-              LicenseService.instance.userDisplayName,
-              style: const TextStyle(
-                color: Color(0xFF1D5CE5),
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                LicenseService.instance.userDisplayName,
+                style: const TextStyle(
+                  color: Color(0xFF1D5CE5),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+                maxLines: 1,
+                softWrap: false,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
@@ -756,18 +764,6 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
                 }
               },
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.nfc_rounded, color: AppColors.primaryBlue, size: 21),
-            tooltip: 'Recevoir remise LaboPocket (NFC / QR)',
-            visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            onPressed: () {
-              RemiseReceiveHubDialog.show(context).then((ok) {
-                if (ok == true) _loadData();
-              });
-            },
           ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert_rounded, color: AppColors.slateDark, size: 21),
@@ -1282,15 +1278,18 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
               ),
               const SizedBox(width: 4),
               Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? const Color(0xFF1E3A8A) : AppColors.slateDark,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? const Color(0xFF1E3A8A) : AppColors.slateDark,
+                    ),
                   ),
                 ),
               ),
