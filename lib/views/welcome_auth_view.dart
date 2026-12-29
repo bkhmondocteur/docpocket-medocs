@@ -23,8 +23,9 @@ Future<void> _reloadIsolatedCabinetData() async {
 /// Écran d'accueil et d'authentification par rôle (Médecin ou Secrétaire)
 class WelcomeAuthView extends StatefulWidget {
   final bool expiredSession;
+  final String? initialErrorMessage;
 
-  const WelcomeAuthView({super.key, this.expiredSession = false});
+  const WelcomeAuthView({super.key, this.expiredSession = false, this.initialErrorMessage});
 
   @override
   State<WelcomeAuthView> createState() => _WelcomeAuthViewState();
@@ -49,6 +50,7 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _showExpiredBanner = widget.expiredSession;
+    _errorMessage = widget.initialErrorMessage;
 
     // Pré-remplir si un profil docteur a déjà été enregistré sur cet appareil
     final savedDoctor = LicenseService.instance.doctorProfile;

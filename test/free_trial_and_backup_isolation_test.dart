@@ -205,5 +205,43 @@ void main() {
       expect(sms, contains(cabA));
       expect(FirebaseTrialRegistryService.editorSmsPhone, '+21653573117');
     });
+
+    test('checkRemoteTrialStatus détecte une révocation ou suspension sur Firebase', () async {
+      final cab = LicenseService.generateCabinetId(orderNumber: '458912', nom: 'BEN KHALIFA');
+      final mockRevoked = MockClient((req) async => http.Response(
+            json.encode({
+              'status': 'revoked',
+              'expiryDate': '2027-03-29',
+              'plan': 'GRATUIT',
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          ));
+
+      final statusRevoked = await FirebaseTrialRegistryService.checkRemoteTrialStatus(
+        cabinetId: cab,
+        httpClient: mockRevoked,
+      );
+      expect(statusRevoked, isNotNull);
+      expect(statusRevoked!.isRevoked, isTrue);
+      expect(statusRevoked.mustDisconnect, isTrue);
+
+      final mockActive = MockClient((req) async => http.Response(
+            json.encode({
+              'status': 'active',
+              'expiryDate': '2027-03-29',
+              'plan': 'GRATUIT',
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          ));
+      final statusActive = await FirebaseTrialRegistryService.checkRemoteTrialStatus(
+        cabinetId: cab,
+        httpClient: mockActive,
+        now: DateTime.utc(2026, 12, 29),
+      );
+      expect(statusActive, isNotNull);
+      expect(statusActive!.mustDisconnect, isFalse);
+    });
   });
 }

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'core/constants/app_colors.dart';
 import 'core/database/database_service.dart';
 import 'core/services/auto_backup_service.dart';
+import 'core/services/firebase_trial_registry_service.dart';
 import 'core/services/license_service.dart';
 import 'core/services/local_wifi_sync_service.dart';
 import 'core/services/medicines_catalog_service.dart';
@@ -45,6 +47,18 @@ void main() async {
 
     // Démarrage de la synchronisation selon le mode de licence
     if (licenses.isAuthenticated) {
+      if (licenses.isDoctor && licenses.isTrial && licenses.doctorProfile != null) {
+        final doc = licenses.doctorProfile!;
+        unawaited(
+          FirebaseTrialRegistryService.ensureTrialRegisteredIfNeeded(
+            nom: doc.nom,
+            prenom: doc.prenom,
+            orderNumber: doc.orderNumber,
+            cabinetId: doc.cabinetId,
+            expiresAt: doc.licenseExpiresAt,
+          ),
+        );
+      }
       if (licenses.allowsWifiSync) {
         await LocalWifiSyncService.instance.startIfAllowed();
       }

@@ -17,6 +17,23 @@ class TrialRegistrationResult {
   });
 }
 
+/// État distant d'un essai gratuit lu sur Firebase RTDB
+class RemoteTrialStatus {
+  final bool isRevoked;
+  final bool isExpired;
+  final DateTime? remoteExpiry;
+  final String? reason;
+
+  const RemoteTrialStatus({
+    required this.isRevoked,
+    required this.isExpired,
+    this.remoteExpiry,
+    this.reason,
+  });
+
+  bool get mustDisconnect => isRevoked || isExpired;
+}
+
 /// Service d'inscription des licences gratuites (3 mois) dans la Console Centrale Firebase
 /// (`docpocket-rdv` -> `docpocket_licenses_registry`) et d'envoi des demandes SMS de renouvellement.
 class FirebaseTrialRegistryService {
@@ -143,6 +160,84 @@ class FirebaseTrialRegistryService {
         syncedToFirebase: synced,
         alreadyExisted: false,
       );
+    } finally {
+      if (shouldClose) client.close();
+    }
+  }
+
+  /// Rattrape silencieusement l'inscription Firebase si l'essai a été démarré hors-ligne ou avant déblocage
+  static Future<void> ensureTrialRegisteredIfNeeded({
+    required String nom,
+    required String prenom,
+    required String orderNumber,
+    required String cabinetId,
+    required DateTime? expiresAt,
+  }) async {
+    try {
+      await registerOrFetchTrial(
+        nom: nom,
+        prenom: prenom,
+        orderNumber: orderNumber,
+        cabinetId: cabinetId,
+      );
+    } catch (e) {
+      debugPrint('[FirebaseTrialRegistry] Rattrapage silencieux ignoré : $e');
+    }
+  }
+
+  /// Vérifie en direct sur Firebase si l'essai gratuit a été révoqué, suspendu ou expiré par l'éditeur.
+  /// Retourne null si l'appareil est hors-ligne (ne bloque jamais en l'absence d'Internet).
+  static Future<RemoteTrialStatus?> checkRemoteTrialStatus({
+    required String cabinetId,
+    http.Client? httpClient,
+    DateTime? now,
+  }) async {
+    final client = httpClient ?? http.Client();
+    final shouldClose = httpClient == null;
+    final cleanId = cleanFirebaseKey(trialKeyForCabinet(cabinetId));
+    final url = Uri.parse('$firebaseRtdbBaseUrl/$registryNode/$cleanId.json');
+    final currentUtc = (now ?? DateTime.now()).toUtc();
+
+    try {
+      final resp = await client.get(url).timeout(const Duration(seconds: 6));
+      if (resp.statusCode != 200) return null;
+      final raw = resp.body.trim();
+      if (raw.isEmpty || raw == 'null') return null;
+
+      final decoded = json.decode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+
+      final status = decoded['status']?.toString().trim().toLowerCase() ?? 'active';
+      final parsedExp = _parseExpiryDate(decoded['expiryDate']?.toString() ?? '');
+
+      if (status == 'revoked' || status == 'suspended') {
+        return RemoteTrialStatus(
+          isRevoked: true,
+          isExpired: false,
+          remoteExpiry: parsedExp,
+          reason: status == 'suspended'
+              ? 'Votre essai gratuit a été suspendu par l’éditeur. Contactez le $editorSmsPhone.'
+              : 'Votre essai gratuit a été révoqué par l’éditeur. Envoyez une demande de licence au $editorSmsPhone.',
+        );
+      }
+
+      if (parsedExp != null && !parsedExp.isAfter(currentUtc)) {
+        return RemoteTrialStatus(
+          isRevoked: false,
+          isExpired: true,
+          remoteExpiry: parsedExp,
+          reason:
+              'Votre période gratuite est terminée (échéance : ${DateFormat('dd/MM/yyyy').format(parsedExp.toLocal())}).',
+        );
+      }
+
+      return RemoteTrialStatus(
+        isRevoked: false,
+        isExpired: false,
+        remoteExpiry: parsedExp,
+      );
+    } catch (_) {
+      return null;
     } finally {
       if (shouldClose) client.close();
     }

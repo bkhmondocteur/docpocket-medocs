@@ -61,6 +61,7 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
   StreamSubscription<WifiSyncStatus>? _wifiSyncSub;
   StreamSubscription<void>? _accessLostSub;
   StreamSubscription<void>? _wifiAccessLostSub;
+  Timer? _remoteTrialTimer;
   bool _closingCabinet = false;
 
   @override
@@ -101,10 +102,31 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
       if (await _enforceLicenseExpiration()) return;
       await _checkAutoBackupPrompt();
     });
+    if (licenses.isDoctor && licenses.isTrial) {
+      _remoteTrialTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+        unawaited(_enforceLicenseExpiration());
+      });
+    }
   }
 
   Future<bool> _enforceLicenseExpiration() async {
-    if (!LicenseService.instance.isSessionExpired) return false;
+    String? disconnectReason;
+    if (LicenseService.instance.isSessionExpired) {
+      disconnectReason = 'Votre période gratuite de 3 mois est terminée.';
+    } else if (LicenseService.instance.isDoctor && LicenseService.instance.isTrial) {
+      final remote = await FirebaseTrialRegistryService.checkRemoteTrialStatus(
+        cabinetId: LicenseService.instance.activeCabinetId,
+      );
+      if (remote != null) {
+        if (remote.mustDisconnect) {
+          disconnectReason = remote.reason;
+        } else if (remote.remoteExpiry != null) {
+          await LicenseService.instance.updateTrialExpiry(remote.remoteExpiry!);
+        }
+      }
+    }
+
+    if (disconnectReason == null) return false;
     await LocalWifiSyncService.instance.stop();
     await LicenseService.instance.logout();
     DatabaseService.instance.clearMemoryState();
@@ -112,7 +134,12 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
     AutoBackupService.instance.clearMemoryState();
     if (!mounted) return true;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const WelcomeAuthView(expiredSession: true)),
+      MaterialPageRoute(
+        builder: (_) => WelcomeAuthView(
+          expiredSession: true,
+          initialErrorMessage: disconnectReason,
+        ),
+      ),
     );
     return true;
   }
@@ -152,6 +179,7 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
 
   @override
   void dispose() {
+    _remoteTrialTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _syncSub?.cancel();
     _wifiSyncSub?.cancel();

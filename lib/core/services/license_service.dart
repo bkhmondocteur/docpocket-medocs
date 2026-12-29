@@ -874,6 +874,35 @@ class LicenseService {
     debugPrint('[LicenseService] Cabinet ID session mis à jour : $newCabinetId');
   }
 
+  /// Met à jour localement la date d'expiration de l'essai gratuit depuis Firebase
+  Future<void> updateTrialExpiry(DateTime newExpiryUtc) async {
+    if (_currentSession == null || !isTrial) return;
+    final utcExp = newExpiryUtc.toUtc();
+    _currentSession = _currentSession!.copyWith(licenseExpiresAt: utcExp);
+    if (_savedDoctorProfile != null) {
+      _savedDoctorProfile = DoctorProfile(
+        nom: _savedDoctorProfile!.nom,
+        prenom: _savedDoctorProfile!.prenom,
+        orderNumber: _savedDoctorProfile!.orderNumber,
+        licenseKey: _savedDoctorProfile!.licenseKey,
+        cabinetId: _savedDoctorProfile!.cabinetId,
+        syncMode: _savedDoctorProfile!.syncMode,
+        licenseExpiresAt: utcExp,
+        isTrial: _savedDoctorProfile!.isTrial,
+        activatedAt: _savedDoctorProfile!.activatedAt,
+      );
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefKeySession, _currentSession!.toJson());
+    if (_savedDoctorProfile != null) {
+      await prefs.setString(_prefKeyDoctorProfile, _savedDoctorProfile!.toJson());
+    }
+    final scope = scopedStorageId;
+    if (scope != 'NONE') {
+      await prefs.setString('$_prefKeyTrialExpiryPrefix$scope', utcExp.toIso8601String());
+    }
+  }
+
   /// Déconnexion de la session courante (pour changer de rôle ou de médecin)
   /// Les données en mémoire (stock, catalogue, sauvegardes) sont vidées par l'écran de déconnexion.
   Future<void> logout() async {
