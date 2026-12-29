@@ -204,17 +204,40 @@ class _SecretaryManagementDialogState extends State<SecretaryManagementDialog> {
                   'Accès Wi-Fi local (sans Internet)',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.tealPrimary),
                 ),
+                if (_licenses.isTrial) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.amber.shade300),
+                    ),
+                    child: Text(
+                      'Version gratuite (3 mois) : 1 seule secrétaire Wi-Fi active autorisée '
+                      '(${_licenses.activeWifiSecretaryCount}/1).',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.amber.shade900),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 6),
                 TextField(
                   controller: _wifiName,
+                  enabled: !(_licenses.isTrial && _licenses.activeWifiSecretaryCount >= 1),
                   decoration: const InputDecoration(labelText: 'Nom de la secrétaire (Wi-Fi)'),
                 ),
                 const SizedBox(height: 8),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: AppColors.tealPrimary),
-                  onPressed: _issueWifiKey,
+                  onPressed: (_licenses.isTrial && _licenses.activeWifiSecretaryCount >= 1)
+                      ? null
+                      : _issueWifiKey,
                   icon: const Icon(Icons.wifi_tethering_rounded, size: 18),
-                  label: const Text('Générer clé Wi-Fi (DPW2)'),
+                  label: Text(
+                    (_licenses.isTrial && _licenses.activeWifiSecretaryCount >= 1)
+                        ? 'Limite atteinte (1/1 en essai gratuit)'
+                        : 'Générer clé Wi-Fi (DPW2)',
+                  ),
                 ),
                 if (_issuedWifiKey case final wKey?) ...[
                   const SizedBox(height: 10),

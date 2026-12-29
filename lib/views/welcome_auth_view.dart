@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/constants/app_colors.dart';
 import '../core/database/database_service.dart';
 import '../core/services/auto_backup_service.dart';
+import '../core/services/firebase_trial_registry_service.dart';
 import '../core/services/license_service.dart';
 import '../core/services/local_wifi_sync_service.dart';
 import '../core/services/medicines_catalog_service.dart';
@@ -20,7 +22,9 @@ Future<void> _reloadIsolatedCabinetData() async {
 
 /// Écran d'accueil et d'authentification par rôle (Médecin ou Secrétaire)
 class WelcomeAuthView extends StatefulWidget {
-  const WelcomeAuthView({super.key});
+  final bool expiredSession;
+
+  const WelcomeAuthView({super.key, this.expiredSession = false});
 
   @override
   State<WelcomeAuthView> createState() => _WelcomeAuthViewState();
@@ -38,11 +42,13 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
 
   bool _isLoading = false;
   String? _errorMessage;
+  bool _showExpiredBanner = false;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _showExpiredBanner = widget.expiredSession;
 
     // Pré-remplir si un profil docteur a déjà été enregistré sur cet appareil
     final savedDoctor = LicenseService.instance.doctorProfile;
@@ -50,6 +56,10 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
       _doctorNomController.text = savedDoctor.nom;
       _doctorPrenomController.text = savedDoctor.prenom;
       _doctorOrderController.text = savedDoctor.orderNumber;
+      if (savedDoctor.licenseExpiresAt != null &&
+          !savedDoctor.licenseExpiresAt!.toUtc().isAfter(DateTime.now().toUtc())) {
+        _showExpiredBanner = true;
+      }
       // La licence signée reste hors du stockage local.
     }
   }
@@ -192,6 +202,147 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
     }
   }
 
+  Future<void> _handleFreeTrialSubmit() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final nom = _doctorNomController.text.trim();
+      final prenom = _doctorPrenomController.text.trim();
+      final order = _doctorOrderController.text.trim();
+
+      if (nom.isEmpty || prenom.isEmpty || order.isEmpty) {
+        throw StateError('Veuillez renseigner votre Nom, Prénom et Numéro d’Ordre pour démarrer l’essai gratuit.');
+      }
+
+      final cabinetId = LicenseService.generateCabinetId(orderNumber: order, nom: nom);
+      final localExpiry = await LicenseService.instance.getLocalTrialExpiry(cabinetId);
+      if (localExpiry != null && !localExpiry.isAfter(DateTime.now().toUtc())) {
+        if (mounted) setState(() => _showExpiredBanner = true);
+        throw StateError(
+          'Votre période gratuite de 3 mois est terminée. Envoyez une demande de nouvelle licence par SMS au ${FirebaseTrialRegistryService.editorSmsPhone}.',
+        );
+      }
+
+      final reg = await FirebaseTrialRegistryService.registerOrFetchTrial(
+        nom: nom,
+        prenom: prenom,
+        orderNumber: order,
+        cabinetId: cabinetId,
+      );
+
+      final effectiveExpiry = (localExpiry != null && localExpiry.isBefore(reg.expiresAt))
+          ? localExpiry
+          : reg.expiresAt;
+
+      try {
+        await SupabaseSyncService.instance.disconnectAccount();
+      } catch (_) {}
+
+      await LicenseService.instance.activateFreeTrialDoctor(
+        nom: nom,
+        prenom: prenom,
+        orderNumber: order,
+        cabinetId: cabinetId,
+        expiresAt: effectiveExpiry,
+      );
+      await _reloadIsolatedCabinetData();
+      await LocalWifiSyncService.instance.startIfAllowed();
+
+      if (mounted) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const DashboardView()),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        final msg = e is StateError ? e.message.toString() : e.toString().replaceAll('Exception: ', '');
+        setState(() {
+          _errorMessage = msg;
+          if (msg.contains('période gratuite') && msg.contains('terminée')) {
+            _showExpiredBanner = true;
+          }
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _sendNewLicenseSmsRequest() async {
+    final saved = LicenseService.instance.doctorProfile;
+    final nom = _doctorNomController.text.trim().isNotEmpty
+        ? _doctorNomController.text.trim()
+        : (saved?.nom ?? 'NON RENSEIGNÉ');
+    final prenom = _doctorPrenomController.text.trim().isNotEmpty
+        ? _doctorPrenomController.text.trim()
+        : (saved?.prenom ?? '');
+    final order = _doctorOrderController.text.trim().isNotEmpty
+        ? _doctorOrderController.text.trim()
+        : (saved?.orderNumber ?? 'NON RENSEIGNÉ');
+    final cabinetId = (saved != null &&
+            LicenseService.normalize(saved.nom) == LicenseService.normalize(nom) &&
+            saved.orderNumber.trim() == order)
+        ? saved.cabinetId
+        : (nom != 'NON RENSEIGNÉ' && order != 'NON RENSEIGNÉ'
+            ? LicenseService.generateCabinetId(orderNumber: order, nom: nom)
+            : (saved?.cabinetId ?? 'INCONNU'));
+
+    final launched = await FirebaseTrialRegistryService.launchRenewalSms(
+      nom: nom,
+      prenom: prenom,
+      orderNumber: order,
+      cabinetId: cabinetId,
+      isExpired: true,
+      expiresAt: saved?.licenseExpiresAt,
+    );
+
+    if (!launched && mounted) {
+      final msg = FirebaseTrialRegistryService.buildRenewalSmsMessage(
+        nom: nom,
+        prenom: prenom,
+        orderNumber: order,
+        cabinetId: cabinetId,
+        isExpired: true,
+        expiresAt: saved?.licenseExpiresAt,
+      );
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Demande de nouvelle licence (SMS)'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Envoyez ce message par SMS au +216 53 573 117 :',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              SelectableText(msg, style: const TextStyle(fontSize: 12.5)),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Fermer')),
+            FilledButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: msg));
+                Navigator.of(ctx).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Message copié ! Envoyez-le au +216 53 573 117.')),
+                );
+              },
+              icon: const Icon(Icons.copy, size: 16),
+              label: const Text('Copier'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
   Future<void> _handleSecretarySubmit({bool emailAccount = false}) async {
     setState(() {
       _isLoading = true;
@@ -305,6 +456,62 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
                   ),
                   const SizedBox(height: 24),
 
+                  // Bannière d'expiration (période gratuite ou licence arrivée à échéance)
+                  if (_showExpiredBanner) ...[
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade50,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.amber.shade400),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.timer_off_rounded, color: Colors.orange.shade800, size: 22),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Période gratuite / licence expirée',
+                                  style: TextStyle(
+                                    color: Colors.orange.shade900,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Vos données restent conservées en sécurité. Envoyez une demande de nouvelle licence par SMS au +216 53 573 117, puis saisissez la clé reçue ci-dessous.',
+                            style: TextStyle(color: Colors.brown.shade800, fontSize: 12, height: 1.3),
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.orange.shade800,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            onPressed: _sendNewLicenseSmsRequest,
+                            icon: const Icon(Icons.sms_rounded, size: 18),
+                            label: const Text(
+                              'Demander une nouvelle licence (SMS)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+
                   // Message d'erreur éventuel
                   if (_errorMessage != null) ...[
                     Container(
@@ -383,7 +590,7 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
 
                   // Contenu des onglets
                   SizedBox(
-                    height: 460,
+                    height: 540,
                     child: TabBarView(
                       controller: _tabController,
                       children: [
@@ -408,7 +615,7 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: Colors.grey.shade200),
       ),
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -419,10 +626,10 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
             ),
             const SizedBox(height: 3),
             const Text(
-              'Renseignez votre identité et la clé de licence délivrée par l\'éditeur :',
-              style: TextStyle(fontSize: 12, color: AppColors.slateMedium),
+              'Utilisez votre vrai Nom, Prénom et N° d’Ordre : vos données et sauvegardes sont liées définitivement à votre identifiant cabinet.',
+              style: TextStyle(fontSize: 11.5, color: AppColors.slateMedium, height: 1.3),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
 
             TextField(
               controller: _doctorNomController,
@@ -465,14 +672,51 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
+
+            // Bouton Essai Gratuit 3 mois (Profil Wi-Fi par défaut)
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.tealPrimary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: _isLoading ? null : _handleFreeTrialSubmit,
+              icon: _isLoading
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  : const Icon(Icons.wifi_tethering_rounded, size: 19),
+              label: const Text(
+                'Essai gratuit 3 mois (Profil Wi-Fi)',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            Row(
+              children: [
+                const Expanded(child: Divider()),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    'OU avec une clé de licence',
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const Expanded(child: Divider()),
+              ],
+            ),
+            const SizedBox(height: 10),
+
             TextField(
               controller: _doctorKeyController,
               obscureText: true,
               autocorrect: false,
               enableSuggestions: false,
               decoration: InputDecoration(
-                labelText: 'Clé de Licence officielle *',
+                labelText: 'Clé de Licence officielle (DPM2…)',
                 hintText: 'DPM2…',
                 prefixIcon: const Icon(Icons.vpn_key_rounded, size: 20),
                 filled: true,
@@ -481,22 +725,23 @@ class _WelcomeAuthViewState extends State<WelcomeAuthView> with SingleTickerProv
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
               ),
             ),
-
-            const Spacer(),
+            const SizedBox(height: 10),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primaryBlue,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 13),
+                padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: _isLoading ? null : _handleDoctorSubmit,
               icon: _isLoading
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Icon(Icons.lock_open_rounded),
+                  : const Icon(Icons.lock_open_rounded, size: 19),
               label: Text(
-                _isLoading ? 'Vérification...' : 'Activer et Déverrouiller le Cabinet',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                _isLoading ? 'Vérification...' : 'Activer avec ma clé de licence',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
               ),
             ),
           ],

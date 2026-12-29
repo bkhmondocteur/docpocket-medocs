@@ -482,20 +482,31 @@ class _AutoBackupDialogState extends State<AutoBackupDialog> {
     if (confirm == true && mounted) {
       final nav = Navigator.of(context);
       final messenger = ScaffoldMessenger.of(context);
-      final success = await AutoBackupService.instance.restoreBackup(item);
-      if (mounted) {
-        if (success) {
-          nav.pop();
+      try {
+        final success = await AutoBackupService.instance.restoreBackup(item);
+        if (mounted) {
+          if (success) {
+            nav.pop();
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text('Sauvegarde du ${item.formattedDate} restaurée avec succès !'),
+                backgroundColor: AppColors.alertValid,
+              ),
+            );
+          } else {
+            messenger.showSnackBar(
+              const SnackBar(
+                content: Text('Échec de la restauration de la sauvegarde.'),
+                backgroundColor: AppColors.alertExpired,
+              ),
+            );
+          }
+        }
+      } on StateError catch (e) {
+        if (mounted) {
           messenger.showSnackBar(
             SnackBar(
-              content: Text('Sauvegarde du ${item.formattedDate} restaurée avec succès !'),
-              backgroundColor: AppColors.alertValid,
-            ),
-          );
-        } else {
-          messenger.showSnackBar(
-            const SnackBar(
-              content: Text('Échec de la restauration de la sauvegarde.'),
+              content: Text(e.message.toString()),
               backgroundColor: AppColors.alertExpired,
             ),
           );

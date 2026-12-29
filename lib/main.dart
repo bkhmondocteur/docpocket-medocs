@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'core/constants/app_colors.dart';
 import 'core/database/database_service.dart';
+import 'core/services/auto_backup_service.dart';
 import 'core/services/license_service.dart';
 import 'core/services/local_wifi_sync_service.dart';
+import 'core/services/medicines_catalog_service.dart';
 import 'core/services/supabase_sync_service.dart';
 import 'models/cabinet_auth.dart';
 import 'views/dashboard_view.dart';
@@ -10,12 +12,21 @@ import 'views/welcome_auth_view.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  var startedWithExpiredSession = false;
 
   try {
     final licenses = LicenseService.instance;
     final sync = SupabaseSyncService.instance;
     await licenses.init();
     await sync.init();
+    if (licenses.isAuthenticated && licenses.isSessionExpired) {
+      startedWithExpiredSession = true;
+      await LocalWifiSyncService.instance.stop();
+      await licenses.logout();
+      DatabaseService.instance.clearMemoryState();
+      MedicinesCatalogService.instance.clearMemoryState();
+      AutoBackupService.instance.clearMemoryState();
+    }
     if (licenses.isSecretary &&
         licenses.activeSyncMode == LicenseSyncMode.cloud &&
         !(licenses.currentSession?.secretary?.id.startsWith('WSEC_') ?? false)) {
@@ -50,11 +61,13 @@ void main() async {
     debugPrint('Init services warning: $e');
   }
 
-  runApp(const DocPocketMedocsApp());
+  runApp(DocPocketMedocsApp(expiredSession: startedWithExpiredSession));
 }
 
 class DocPocketMedocsApp extends StatelessWidget {
-  const DocPocketMedocsApp({super.key});
+  final bool expiredSession;
+
+  const DocPocketMedocsApp({super.key, this.expiredSession = false});
 
   @override
   Widget build(BuildContext context) {
@@ -157,7 +170,7 @@ class DocPocketMedocsApp extends StatelessWidget {
       ),
       home: LicenseService.instance.isAuthenticated
           ? const DashboardView()
-          : const WelcomeAuthView(),
+          : WelcomeAuthView(expiredSession: expiredSession),
     );
   }
 }

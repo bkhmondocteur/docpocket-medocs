@@ -934,6 +934,7 @@ class DatabaseService {
     final exportData = {
       'version': '2.0',
       'appName': 'DocPocket Medocs',
+      'cabinetId': LicenseService.instance.activeCabinetId,
       'exportDate': DateTime.now().toIso8601String(),
       'medicines': medicines
           .map((m) => {
@@ -957,6 +958,19 @@ class DatabaseService {
 
   Future<void> importBackupJson(String jsonString, {bool replace = true}) async {
     final decoded = json.decode(jsonString) as Map<String, dynamic>;
+    final backupCabinetId = decoded['cabinetId']?.toString().trim() ?? '';
+    final activeCab = LicenseService.instance.activeCabinetId.trim();
+    if (LicenseService.instance.isAuthenticated &&
+        activeCab.isNotEmpty &&
+        activeCab != 'CAB_DEFAULT' &&
+        backupCabinetId.isNotEmpty &&
+        backupCabinetId != activeCab) {
+      throw StateError(
+        'Sauvegarde refusée : ce fichier appartient à un autre cabinet ($backupCabinetId) '
+        'et ne peut pas être restauré dans votre cabinet ($activeCab).',
+      );
+    }
+
     final medsJson = decoded['medicines'] as List<dynamic>? ?? [];
 
     if (replace) {

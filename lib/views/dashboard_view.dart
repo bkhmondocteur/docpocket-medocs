@@ -28,6 +28,7 @@ import 'welcome_auth_view.dart';
 import '../../models/cabinet_auth.dart';
 import '../../core/services/auto_backup_service.dart';
 import '../../core/services/expiry_notification_service.dart';
+import '../../core/services/firebase_trial_registry_service.dart';
 import '../../core/services/medicines_catalog_service.dart';
 import '../../core/services/nfc_remise_service.dart';
 import '../../core/services/license_service.dart';
@@ -97,13 +98,29 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
     }
     _loadData();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (await _enforceLicenseExpiration()) return;
       await _checkAutoBackupPrompt();
     });
+  }
+
+  Future<bool> _enforceLicenseExpiration() async {
+    if (!LicenseService.instance.isSessionExpired) return false;
+    await LocalWifiSyncService.instance.stop();
+    await LicenseService.instance.logout();
+    DatabaseService.instance.clearMemoryState();
+    MedicinesCatalogService.instance.clearMemoryState();
+    AutoBackupService.instance.clearMemoryState();
+    if (!mounted) return true;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const WelcomeAuthView(expiredSession: true)),
+    );
+    return true;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      unawaited(_enforceLicenseExpiration());
       final licenses = LicenseService.instance;
       if (licenses.allowsWifiSync) {
         unawaited(LocalWifiSyncService.instance.syncWithAllPeers(actionDescription: 'Reprise réseau Wi-Fi'));
@@ -380,6 +397,14 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
             Text('Numéro d\'Ordre : ${doc.orderNumber}', style: const TextStyle(color: AppColors.slateMedium, fontSize: 13)),
             Text('Cabinet ID : ${doc.cabinetId}', style: const TextStyle(color: AppColors.slateMedium, fontSize: 13)),
             Text('Synchronisation : ${doc.syncMode.label}', style: const TextStyle(color: AppColors.primaryBlue, fontSize: 13, fontWeight: FontWeight.w600)),
+            if (doc.isTrial)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  'Statut : Essai GRATUIT 3 mois (${LicenseService.instance.remainingLicenseDays ?? 0} j restants)',
+                  style: TextStyle(color: Colors.orange.shade800, fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ),
             if (doc.licenseExpiresAt != null)
               Text(
                 'Expiration : ${doc.licenseExpiresAt!.toLocal().toIso8601String().split("T").first}',
@@ -388,7 +413,103 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
           ],
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _showRenewSubscriptionDialog();
+            },
+            icon: const Icon(Icons.sms_rounded, size: 16),
+            label: const Text('Renouveler (SMS)'),
+          ),
           TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Fermer')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showRenewSubscriptionDialog() async {
+    final doc = LicenseService.instance.doctorProfile;
+    if (doc == null) return;
+    final smsPreview = FirebaseTrialRegistryService.buildRenewalSmsMessage(
+      nom: doc.nom,
+      prenom: doc.prenom,
+      orderNumber: doc.orderNumber,
+      cabinetId: doc.cabinetId,
+      isExpired: LicenseService.instance.isSessionExpired,
+      expiresAt: doc.licenseExpiresAt,
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.sms_rounded, color: AppColors.primaryBlue),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Renouveler abonnement',
+                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Envoyez votre demande par SMS au +216 53 573 117. Vous serez recontacté rapidement pour valider votre abonnement.',
+              style: TextStyle(fontSize: 12.5, color: AppColors.slateMedium, height: 1.35),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.slateLight),
+              ),
+              child: SelectableText(smsPreview, style: const TextStyle(fontSize: 12)),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Fermer')),
+          OutlinedButton.icon(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: smsPreview));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Message copié ! Numéro : +216 53 573 117')),
+              );
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Copier'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              final ok = await FirebaseTrialRegistryService.launchRenewalSms(
+                nom: doc.nom,
+                prenom: doc.prenom,
+                orderNumber: doc.orderNumber,
+                cabinetId: doc.cabinetId,
+                isExpired: LicenseService.instance.isSessionExpired,
+                expiresAt: doc.licenseExpiresAt,
+              );
+              if (!ok && mounted) {
+                Clipboard.setData(ClipboardData(text: smsPreview));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Application SMS indisponible ici. Message copié (à envoyer au +216 53 573 117).'),
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.send_rounded, size: 16),
+            label: const Text('Envoyer SMS'),
+          ),
         ],
       ),
     );
@@ -667,6 +788,9 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
                 case 'license_key':
                   _showDoctorLicenseDialog();
                   break;
+                case 'renew_subscription':
+                  _showRenewSubscriptionDialog();
+                  break;
                 case 'logout':
                   _handleLogout();
                   break;
@@ -734,6 +858,15 @@ class _DashboardViewState extends State<DashboardView> with WidgetsBindingObserv
                 _menuItem('cloud_sync', Icons.cloud_sync_rounded, AppColors.primaryBlue, 'Synchronisation Cloud'),
               if (LicenseService.instance.isDoctor)
                 _menuItem('license_key', Icons.vpn_key_rounded, AppColors.primaryDark, 'Ma Clé de Licence'),
+              if (LicenseService.instance.isDoctor)
+                _menuItem(
+                  'renew_subscription',
+                  Icons.sms_rounded,
+                  Colors.orange.shade800,
+                  LicenseService.instance.isTrial
+                      ? 'Renouveler abonnement (${LicenseService.instance.remainingLicenseDays ?? 0} j)'
+                      : 'Renouveler abonnement (SMS)',
+                ),
               const PopupMenuDivider(),
               _menuItem(
                 'expiry_alerts',

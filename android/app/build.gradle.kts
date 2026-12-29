@@ -78,3 +78,69 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
+
+// Nettoie automatiquement desktop.ini (Google Drive), Thumbs.db et .DS_Store avant le merge Android res/assets
+tasks.register("cleanOsJunkRes") {
+    doLast {
+        val junkNames = setOf("desktop.ini", "Thumbs.db", ".DS_Store")
+        listOf(file("src/main/res"), file("src/main/assets")).forEach { dir ->
+            if (dir.exists()) {
+                dir.walkTopDown()
+                    .filter { it.isFile && it.name in junkNames }
+                    .forEach { it.delete() }
+            }
+        }
+    }
+}
+
+// Garde-fou : vérifie dès preBuild que versionCode >= dernière version publiée dans Release Final
+tasks.register("verifyReleaseVersion") {
+    doLast {
+        val currentCode = android.defaultConfig.versionCode ?: 0
+        val currentName = android.defaultConfig.versionName ?: "?"
+        val releaseDir = file("../../Release Final")
+        var maxExisting = 0
+        var maxName = ""
+        if (releaseDir.exists()) {
+            val pattern = Regex("""DocPocket-Medocs-v(\d+\.\d+\.(\d+))\.apk""")
+            releaseDir.listFiles()?.forEach { f ->
+                val m = pattern.matchEntire(f.name)
+                if (m != null) {
+                    val patchNum = m.groupValues[2].toIntOrNull() ?: 0
+                    if (patchNum > maxExisting) {
+                        maxExisting = patchNum
+                        maxName = m.groupValues[1]
+                    }
+                }
+            }
+        }
+        println("[DocPocket Version Check] Build actuelle: v$currentName (versionCode=$currentCode) | Derniere dans Release Final: v$maxName ($maxExisting)")
+        if (maxExisting > 0 && currentCode < maxExisting) {
+            throw GradleException(
+                "Blocage preventif: versionCode=$currentCode (< $maxExisting de v$maxName dans Release Final). " +
+                "Mettez a jour pubspec.yaml, lib/core/services/app_update_service.dart et version.json (ou passez --build-name/--build-number >= ${maxExisting + 1})."
+            )
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn("cleanOsJunkRes")
+    dependsOn("verifyReleaseVersion")
+}
+
+// Copie l'APK produit hors Google Drive vers build/app/outputs/... attendu par `flutter build apk`
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    doLast {
+        val srcApk = layout.buildDirectory.file("outputs/apk/release/app-release.apk").get().asFile
+        if (srcApk.exists()) {
+            listOf(
+                file("../../build/app/outputs/flutter-apk/app-release.apk"),
+                file("../../build/app/outputs/apk/release/app-release.apk")
+            ).forEach { dest ->
+                dest.parentFile.mkdirs()
+                srcApk.copyTo(dest, overwrite = true)
+            }
+        }
+    }
+}

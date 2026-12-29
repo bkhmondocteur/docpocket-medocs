@@ -48,3 +48,10 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# OS / Google Drive & signing secrets
+desktop.ini
+Thumbs.db
+android/key.properties
+*.jks
+*.keystore

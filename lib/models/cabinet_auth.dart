@@ -68,6 +68,7 @@ class DoctorProfile {
   final String cabinetId;
   final LicenseSyncMode syncMode;
   final DateTime? licenseExpiresAt;
+  final bool isTrial;
   final DateTime activatedAt;
 
   const DoctorProfile({
@@ -78,6 +79,7 @@ class DoctorProfile {
     required this.cabinetId,
     this.syncMode = LicenseSyncMode.cloud,
     this.licenseExpiresAt,
+    this.isTrial = false,
     required this.activatedAt,
   });
 
@@ -91,6 +93,7 @@ class DoctorProfile {
         'cabinetId': cabinetId,
         'syncMode': syncMode.wireValue,
         'licenseExpiresAt': licenseExpiresAt?.toIso8601String(),
+        'isTrial': isTrial,
         'activatedAt': activatedAt.toIso8601String(),
       };
 
@@ -102,6 +105,7 @@ class DoctorProfile {
         cabinetId: map['cabinetId'] as String? ?? '',
         syncMode: LicenseSyncMode.fromWire(map['syncMode'] as String?),
         licenseExpiresAt: DateTime.tryParse(map['licenseExpiresAt'] as String? ?? ''),
+        isTrial: map['isTrial'] as bool? ?? false,
         activatedAt: DateTime.tryParse(map['activatedAt'] as String? ?? '') ?? DateTime.now(),
       );
 
@@ -156,6 +160,7 @@ class CabinetSession {
   final String? cloudUserId;
   final LicenseSyncMode syncMode;
   final DateTime? licenseExpiresAt;
+  final bool isTrial;
   final DateTime loggedAt;
 
   const CabinetSession({
@@ -167,11 +172,20 @@ class CabinetSession {
     this.cloudUserId,
     this.syncMode = LicenseSyncMode.cloud,
     this.licenseExpiresAt,
+    this.isTrial = false,
     required this.loggedAt,
   });
 
   bool get isDoctor => role == UserRole.doctor;
   bool get isSecretary => role == UserRole.secretary;
+  bool get isExpired =>
+      licenseExpiresAt != null && !licenseExpiresAt!.toUtc().isAfter(DateTime.now().toUtc());
+  int? get remainingDays {
+    final exp = licenseExpiresAt;
+    if (exp == null) return null;
+    final diff = exp.toUtc().difference(DateTime.now().toUtc()).inDays;
+    return diff < 0 ? 0 : diff;
+  }
 
   CabinetSession copyWith({
     UserRole? role,
@@ -181,6 +195,7 @@ class CabinetSession {
     SecretaryDelegation? secretary,
     LicenseSyncMode? syncMode,
     DateTime? licenseExpiresAt,
+    bool? isTrial,
     DateTime? loggedAt,
   }) =>
       CabinetSession(
@@ -192,6 +207,7 @@ class CabinetSession {
         cloudUserId: cloudUserId,
         syncMode: syncMode ?? this.syncMode,
         licenseExpiresAt: licenseExpiresAt ?? this.licenseExpiresAt,
+        isTrial: isTrial ?? this.isTrial,
         loggedAt: loggedAt ?? this.loggedAt,
       );
 
@@ -204,6 +220,7 @@ class CabinetSession {
         'cloudUserId': cloudUserId,
         'syncMode': syncMode.wireValue,
         'licenseExpiresAt': licenseExpiresAt?.toIso8601String(),
+        'isTrial': isTrial,
         'loggedAt': loggedAt.toIso8601String(),
       };
 
@@ -216,6 +233,7 @@ class CabinetSession {
         cloudUserId: map['cloudUserId'] as String?,
         syncMode: LicenseSyncMode.fromWire(map['syncMode'] as String?),
         licenseExpiresAt: DateTime.tryParse(map['licenseExpiresAt'] as String? ?? ''),
+        isTrial: map['isTrial'] as bool? ?? false,
         loggedAt: DateTime.tryParse(map['loggedAt'] as String? ?? '') ?? DateTime.now(),
       );
 

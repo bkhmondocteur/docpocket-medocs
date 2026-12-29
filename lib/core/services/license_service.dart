@@ -37,6 +37,7 @@ class LicenseService {
   static const String _prefKeyWifiKeyPrefix = 'docpocket_wifi_sync_key_v1_';
   static const String _prefKeyRevokedWifiSecPrefix = 'docpocket_revoked_wifi_sec_v1_';
   static const String _prefKeyMixedCloudAutoPrefix = 'docpocket_mixed_cloud_auto_v1_';
+  static const String _prefKeyTrialExpiryPrefix = 'docpocket_trial_expiry_v1_';
 
   /// Clé publique officielle Ed25519 (SPKI Base64URL) correspondant à issuer-ed25519.pem
   static const String officialLicensePublicKeySpki =
@@ -60,6 +61,10 @@ class LicenseService {
   String get userDisplayName => _currentSession?.displayName ?? 'Utilisateur';
   DoctorProfile? get doctorProfile => _savedDoctorProfile;
   LicenseSyncMode get activeSyncMode => _currentSession?.syncMode ?? LicenseSyncMode.cloud;
+  bool get isTrial => _currentSession?.isTrial ?? false;
+  DateTime? get licenseExpiresAt => _currentSession?.licenseExpiresAt;
+  bool get isSessionExpired => _currentSession?.isExpired ?? false;
+  int? get remainingLicenseDays => _currentSession?.remainingDays;
   bool get allowsWifiSync => isAuthenticated && activeSyncMode.allowsWifi;
   bool get allowsCloudSync => isAuthenticated && activeSyncMode.allowsCloud;
   bool get isMixedCloudAutoEnabled => _mixedCloudAutoSync;
@@ -72,6 +77,8 @@ class LicenseService {
           (d) => d.cabinetId == activeCabinetId && d.id.startsWith('WSEC_'),
         ),
       );
+  int get activeWifiSecretaryCount => wifiDelegations.where((d) => d.isActive).length;
+  int? get maxActiveSecretaries => isTrial ? 1 : null;
 
   /// Identifiant sûr pour cloisonner le stockage local (SharedPreferences et fichiers disque)
   String get scopedStorageId {
@@ -162,6 +169,87 @@ class LicenseService {
     return sha256
         .convert(utf8.encode('docpocket:wifi-cabinet:v1:$cabinetId:$signaturePart'))
         .toString();
+  }
+
+  /// Dérive une clé Wi-Fi locale unique et étanche pour un cabinet en essai gratuit 3 mois
+  static String deriveTrialWifiKey({
+    required String cabinetId,
+    required String orderNumber,
+    required String nom,
+  }) {
+    final cleanNom = normalize(nom);
+    final cleanOrder = orderNumber.trim();
+    return sha256
+        .convert(utf8.encode('docpocket:wifi-trial:v1:$cabinetId:$cleanOrder:$cleanNom:$_licenseSalt'))
+        .toString();
+  }
+
+  /// Lit l'échéance locale d'un essai gratuit déjà activé sur cet appareil pour ce cabinet
+  Future<DateTime?> getLocalTrialExpiry(String cabinetId) async {
+    final safeScope = cabinetId.trim().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    if (safeScope.isEmpty) return null;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('$_prefKeyTrialExpiryPrefix$safeScope');
+    return raw != null ? DateTime.tryParse(raw)?.toUtc() : null;
+  }
+
+  /// Active une session Médecin gratuite (3 mois, profil Wi-Fi uniquement, max 1 secrétaire, cabinet isolé)
+  Future<CabinetSession> activateFreeTrialDoctor({
+    required String nom,
+    required String prenom,
+    required String orderNumber,
+    required String cabinetId,
+    required DateTime expiresAt,
+  }) async {
+    final now = DateTime.now();
+    final utcExpiry = expiresAt.toUtc();
+    if (!utcExpiry.isAfter(now.toUtc())) {
+      throw StateError(
+        'Votre période gratuite de 3 mois est terminée. Envoyez une demande de nouvelle licence par SMS.',
+      );
+    }
+
+    final wifiKey = deriveTrialWifiKey(
+      cabinetId: cabinetId,
+      orderNumber: orderNumber,
+      nom: nom,
+    );
+    final profile = DoctorProfile(
+      nom: normalize(nom),
+      prenom: prenom.trim(),
+      orderNumber: orderNumber.trim(),
+      licenseKey: 'GRATUIT-$cabinetId',
+      cabinetId: cabinetId,
+      syncMode: LicenseSyncMode.wifi,
+      licenseExpiresAt: utcExpiry,
+      isTrial: true,
+      activatedAt: now,
+    );
+    final session = CabinetSession(
+      role: UserRole.doctor,
+      cabinetId: cabinetId,
+      displayName: profile.fullName,
+      cloudUserId: 'TRIAL_$cabinetId',
+      doctor: profile,
+      syncMode: LicenseSyncMode.wifi,
+      licenseExpiresAt: utcExpiry,
+      isTrial: true,
+      loggedAt: now,
+    );
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefKeyDoctorProfile, profile.toJson());
+    await prefs.setString(_prefKeySession, session.toJson());
+    _savedDoctorProfile = profile;
+    _currentSession = session;
+
+    final scope = scopedStorageId;
+    if (scope != 'NONE') {
+      await prefs.setString('$_prefKeyWifiKeyPrefix$scope', wifiKey);
+      await prefs.setString('$_prefKeyTrialExpiryPrefix$scope', utcExpiry.toIso8601String());
+    }
+    await _loadScopedSecurityPrefs(prefs);
+    return session;
   }
 
   /// Vérifie hors-ligne une licence médecin signée DPM2 et extrait ses droits (wifi / cloud / mixed)
@@ -596,6 +684,12 @@ class LicenseService {
   Future<String> createWifiSecretaryKey(String secretaryName) async {
     if (!isDoctor || !allowsWifiSync) {
       throw StateError('Fonction réservée au médecin disposant d’une licence Wi-Fi ou Mixte.');
+    }
+    if (isTrial && activeWifiSecretaryCount >= 1) {
+      throw StateError(
+        'En version gratuite (3 mois), vous avez droit à 1 seule secrétaire active. '
+        'Révoquez la secrétaire actuelle pour la remplacer ou renouvelez votre abonnement.',
+      );
     }
     final cleanName = normalize(secretaryName);
     if (cleanName.isEmpty || cleanName.length > 120) {

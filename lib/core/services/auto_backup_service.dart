@@ -218,6 +218,8 @@ class AutoBackupService extends ChangeNotifier {
       await triggerAutoBackup();
       notifyListeners();
       return true;
+    } on StateError {
+      rethrow;
     } catch (e) {
       debugPrint('[AutoBackupService] Erreur restauration : $e');
       return false;
